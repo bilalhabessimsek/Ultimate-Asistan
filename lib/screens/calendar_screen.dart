@@ -326,7 +326,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         DateTime(_displayedMonth.year, _displayedMonth.month + 1, 0).day;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0D1117),
+      backgroundColor: Colors.transparent,
       resizeToAvoidBottomInset: true, // Klavye açıldığında taşmayı önler
       body: SafeArea(
         child: RefreshIndicator(

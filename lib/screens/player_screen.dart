@@ -141,7 +141,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _bg,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
         child: AnimatedBuilder(

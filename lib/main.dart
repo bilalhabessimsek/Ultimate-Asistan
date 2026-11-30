@@ -12,6 +12,7 @@ import 'screens/login_screen.dart';
 import 'screens/notes_screen.dart';
 import 'screens/player_screen.dart';
 import 'utils/home_widget_util.dart';
+import 'widgets/app_background.dart';
 
 /// Bildirim, paylaş menüsü ve kısayoldan gelen hızlı not isteklerinin kanalı
 /// (Kotlin tarafındaki `QuickNoteBridge.CHANNEL` ile aynı olmalı).
@@ -20,6 +21,7 @@ const MethodChannel _quickNoteChannel =
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppBackground.load();
 
   // Hızlı not isteklerini erkenden yakala: süreç soğuk başlatıldığında bile
   // bildirim/paylaşım isteği ilk kareyi beklemeden karşılanır.
@@ -122,6 +124,8 @@ class UltimateApp extends StatelessWidget {
         fontFamily: 'Segoe UI',
       ),
       home: const AuthGate(),
+      builder: (context, child) =>
+          AppBackground(child: child ?? const SizedBox.shrink()),
     );
   }
 }
@@ -175,7 +179,7 @@ class _AuthGateState extends State<AuthGate> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return const Scaffold(
-        backgroundColor: Color(0xFF0D1117),
+        backgroundColor: Colors.transparent,
         body: Center(child: CircularProgressIndicator(color: Colors.white)),
       );
     }

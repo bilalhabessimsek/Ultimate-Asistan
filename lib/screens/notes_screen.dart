@@ -303,7 +303,7 @@ class _NotesScreenState extends State<NotesScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0D1117),
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
