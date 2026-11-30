@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/career_screen.dart';
 import 'screens/dashboard_screen.dart';
+import 'screens/loop_events_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/notes_screen.dart';
 import 'screens/player_screen.dart';
@@ -194,6 +195,9 @@ class MainLayoutScreen extends StatefulWidget {
   /// Alt menüdeki Takvim sekmesinin indeksi.
   static const int calendarTab = 2;
 
+  /// Alt menüdeki Loop Events sekmesinin indeksi.
+  static const int loopEventsTab = 5;
+
   /// Alt sayfalardan liste, bildirimden not, paylaşımdan not, widget'tan
   /// etkinlik gibi istekler için ana sekme yönlendiricisi.
   /// Yalnızca [_MainLayoutScreenState] yaşam döngüsü boyunca doludur.
@@ -229,6 +233,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     const CalendarScreen(),
     const PlayerScreen(),
     const CareerScreen(),
+    const LoopEventsScreen(),
   ];
 
   /// Dashboard içindeki kısayolların ("Takvimi aç", "Tümünü gör", plan
@@ -334,6 +339,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                   icon: Icon(Icons.music_note_outlined), label: 'Player'),
               BottomNavigationBarItem(
                   icon: Icon(Icons.code_outlined), label: 'Kariyer'),
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.loop), label: 'Loop'),
             ],
           ),
         ),
