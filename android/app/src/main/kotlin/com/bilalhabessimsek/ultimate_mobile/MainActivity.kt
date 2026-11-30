@@ -242,6 +242,14 @@ class MainActivity : FlutterActivity() {
                         }
                     }
 
+                    "getMusicFolders" -> {
+                        if (!hasAudioPermission()) {
+                            result.error("no_permission", "Ses izni verilmedi.", null)
+                        } else {
+                            runAsync(result, "folders_failed") { queryMusicFolders() }
+                        }
+                    }
+
                     // Diğer uygulamaların (Samsung Music, YouTube Music vb.)
                     // MediaStore'a kaydettiği çalma listeleri.
                     "queryPlaylists" -> {
@@ -1378,6 +1386,27 @@ class MainActivity : FlutterActivity() {
             }
         }
         return songs
+    }
+
+    private fun queryMusicFolders(): List<Map<String, Any?>> {
+        val counts = LinkedHashMap<String, Int>()
+        val relPathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Audio.Media.RELATIVE_PATH
+        } else {
+            MediaStore.Audio.Media.DATA
+        }
+        val projection = arrayOf(relPathColumn)
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+
+        contentResolver.query(audioCollection(), projection, selection, null, null)?.use { cursor ->
+            val pathCol = cursor.getColumnIndex(relPathColumn)
+            while (cursor.moveToNext()) {
+                val raw = if (pathCol >= 0) cursor.getString(pathCol) else null
+                val path = raw?.takeIf { it.isNotBlank() } ?: ""
+                counts[path] = (counts[path] ?: 0) + 1
+            }
+        }
+        return counts.map { (path, count) -> mapOf("path" to path, "count" to count) }
     }
 
     private fun queryPlaylists(): List<Map<String, Any?>> {

@@ -98,6 +98,21 @@ class PlaylistInfo {
   }
 }
 
+/// MediaStore'daki bir müzik klasörü ve parça sayısı.
+class MusicFolder {
+  final String path;
+  final int count;
+
+  MusicFolder({required this.path, required this.count});
+
+  factory MusicFolder.fromMap(Map<dynamic, dynamic> map) {
+    return MusicFolder(
+      path: (map['path'] ?? '').toString(),
+      count: (map['count'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 /// Telefondaki müzikleri MediaStore üzerinden tarayan köprü
 /// (`android/.../MainActivity.kt` içindeki kanal ile konuşur).
 class LocalMusicService {
@@ -138,6 +153,23 @@ class LocalMusicService {
           .toList();
     } on PlatformException catch (err) {
       debugPrint('Şarkılar taranamadı: ${err.message}');
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  /// Ses dosyalarının MediaStore göreli yollarına göre gruplanmış listesi.
+  Future<List<MusicFolder>> getMusicFolders() async {
+    try {
+      final result = await _channel.invokeMethod<List<dynamic>>('getMusicFolders');
+      if (result == null) return const [];
+      return result
+          .whereType<Map<dynamic, dynamic>>()
+          .map(MusicFolder.fromMap)
+          .toList();
+    } on PlatformException catch (err) {
+      debugPrint('Klasörler taranamadı: ${err.message}');
       return const [];
     } on MissingPluginException {
       return const [];
