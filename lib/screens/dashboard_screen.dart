@@ -9,6 +9,7 @@ import '../utils/network_link.dart';
 import '../utils/system_metrics.dart';
 import 'career_screen.dart';
 import 'note_detail_screen.dart';
+import 'settings_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   /// Bir alt ekrandan ana sekmeye geçmek için
@@ -556,6 +557,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                             child: const Icon(
                               Icons.logout_rounded,
+                              color: Colors.white,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        GestureDetector(
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const SettingsScreen(),
+                            ),
+                          ),
+                          child: Container(
+                            height: 50,
+                            width: 50,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF161B22),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: Colors.white12),
+                            ),
+                            child: const Icon(
+                              Icons.settings_outlined,
                               color: Colors.white,
                               size: 22,
                             ),

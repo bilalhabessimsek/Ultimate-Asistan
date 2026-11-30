@@ -42,7 +42,6 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   // Tasarım renkleri (m_zik_alar_ve_s_raya_ekleme_ekran).
-  static const Color _bg = Color(0xFF0B0B0E);
   static const Color _card = Color(0xFF151518);
   static const Color _subtext = Color(0xFF76767C);
 

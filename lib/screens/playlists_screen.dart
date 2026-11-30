@@ -21,7 +21,6 @@ class PlaylistsScreen extends StatefulWidget {
 
 class _PlaylistsScreenState extends State<PlaylistsScreen> {
   // Tasarım renkleri (alma_listelerim_import_destekli).
-  static const Color _bg = Color(0xFF0E0E10);
   static const Color _card = Color(0xFF131316);
   static const Color _border = Color(0xFF232329);
   static const Color _subtle = Color(0xFF858591);

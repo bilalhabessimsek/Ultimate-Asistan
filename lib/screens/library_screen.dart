@@ -20,7 +20,6 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   // Player ekranıyla aynı palet.
-  static const Color _bg = Color(0xFF0B0B0E);
   static const Color _card = Color(0xFF131317);
   static const Color _border = Color(0xFF232327);
   static const Color _subtext = Color(0xFF76767C);
