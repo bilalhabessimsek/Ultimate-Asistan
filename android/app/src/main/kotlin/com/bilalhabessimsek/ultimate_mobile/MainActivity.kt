@@ -18,8 +18,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
+import android.widget.Toast
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -76,6 +79,7 @@ class MainActivity : FlutterActivity() {
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingNotificationResult: MethodChannel.Result? = null
     private var pendingImageResult: MethodChannel.Result? = null
+    private var batteryRequestPending = false
 
     // --- Ses spektrumu (mikrofonsuz) -------------------------------------
     // Şarkı dosyası arka planda bir kez çözülüp 8 bantlık (bas -> tiz)
@@ -161,8 +165,9 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Paylaş menüsünden ("Paylaş -> ultimate_mobile") veya `ultimate://notes/add`
-     * bağlantısından (simge kısayolu) gelen isteği işler.
+     * Paylaş menüsünden ("Paylaş -> ultimate_mobile"), `ultimate://notes/add`
+     * bağlantısından (simge kısayolu) veya hızlı ayarlardaki "Müzik oynatma"
+     * düğmesinden gelen isteği işler.
      */
     private fun handleQuickNoteIntent(intent: Intent?) {
         when (intent?.action) {
@@ -187,6 +192,11 @@ class MainActivity : FlutterActivity() {
                     QuickNoteBridge.openNewNote(this)
                     intent.action = Intent.ACTION_MAIN
                 }
+            }
+
+            MediaStore.INTENT_ACTION_MUSIC_PLAYER -> {
+                QuickNoteBridge.openPlayer(this)
+                intent.action = Intent.ACTION_MAIN
             }
         }
     }
@@ -456,6 +466,8 @@ class MainActivity : FlutterActivity() {
 
                 "requestPermission" -> requestNotificationPermission(result)
 
+                "requestBatteryOptimization" -> requestBatteryOptimization(result)
+
                 else -> result.notImplemented()
             }
         }
@@ -482,6 +494,49 @@ class MainActivity : FlutterActivity() {
             arrayOf(Manifest.permission.POST_NOTIFICATIONS),
             notificationRequestCode,
         )
+    }
+
+    /**
+     * Arka planda çalmanın kesilmemesi için pil optimizasyonu muafiyeti ister.
+     * Zaten muafsa sistem penceresini açmaz. Sonuç onResume'da kontrol edilir;
+     * kullanıcı reddettiyse bir kez bilgi gösterilir.
+     */
+    private fun requestBatteryOptimization(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || isIgnoringBatteryOptimizations()) {
+            result.success(true)
+            return
+        }
+        try {
+            batteryRequestPending = true
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            )
+            result.success(true)
+        } catch (e: Exception) {
+            batteryRequestPending = false
+            result.success(false)
+        }
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!batteryRequestPending) return
+        batteryRequestPending = false
+        if (!isIgnoringBatteryOptimizations()) {
+            Toast.makeText(
+                this,
+                "Pil optimizasyonu açık: arka planda müzik kesilebilir. " +
+                    "Ayarlar > Pil bölümünden uygulamaya muafiyet verebilirsiniz.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 
     // ----------------------------------- ses spektrumu (mikrofonsuz analiz)

@@ -53,6 +53,10 @@ Future<Map<String, Object?>> _handleQuickNoteCall(MethodCall call) async {
       MainLayoutScreen.goToTab(1);
       NotesScreen.requestQuickNewNote();
       return {'ok': true};
+
+    case 'openPlayer':
+      MainLayoutScreen.goToTab(MainLayoutScreen.playerTab);
+      return {'ok': true};
   }
   return {'ok': false};
 }

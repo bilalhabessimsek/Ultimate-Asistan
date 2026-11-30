@@ -8,8 +8,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <!-- Bluetooth/kablolu kulaklık tuşlarını almak için -->
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Pil muafiyeti dialogunu açabilmek için (ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application
         android:label="ultimate_mobile"
         android:name=".UltimateApplication"
@@ -47,6 +47,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="ultimate" android:host="notes" />
+            </intent-filter>
+            <!-- Samsung hızlı ayar panelindeki "Müzik oynatma" düğmesi -->
+            <intent-filter>
+                <action android:name="android.intent.action.MUSIC_PLAYER" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <!-- Simgeye uzun basınca çıkan "Hızlı not" kısayolu -->
             <meta-data
