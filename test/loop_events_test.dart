@@ -171,6 +171,42 @@ void main() {
     expect(e.interval, 3);
   });
 
+  test('loopAlarmPayload günler ve hatırlatmalar için benzersiz kimlik üretir', () {
+    final state = LoopEventState(events: [
+      LoopEvent(
+        id: 'a',
+        name: 'Diş',
+        interval: 1,
+        startDate: '2026-11-30',
+        times: [420],
+        reminders: [60],
+      ),
+    ]);
+    final alarms = loopAlarmPayload(state, DateTime(2026, 12, 1), 2);
+    expect(alarms.length, 2);
+    expect(alarms.first['id'], 1);
+    expect(alarms.last['id'], 2);
+    expect(alarms.first['title'], 'Diş');
+    expect(alarms.first['text'], '07:00 için 1 saat önce');
+    expect(alarms.first['at'], DateTime(2026, 12, 1, 6).millisecondsSinceEpoch);
+  });
+
+  test('loopAlarmPayload geçmiş alarm zamanlarını atlar', () {
+    final state = LoopEventState(events: [
+      LoopEvent(
+        id: 'a',
+        name: 'Diş',
+        interval: 1,
+        startDate: '2026-11-30',
+        times: [420],
+        reminders: [60],
+      ),
+    ]);
+    final alarms = loopAlarmPayload(state, DateTime(2026, 12, 1, 12), 2);
+    expect(alarms.length, 1);
+    expect(alarms.single['at'], DateTime(2026, 12, 2, 6).millisecondsSinceEpoch);
+  });
+
   test('yeni alanlar JSON gidiş dönüşünde korunur', () {
     final e = LoopEvent(
       id: 'a',

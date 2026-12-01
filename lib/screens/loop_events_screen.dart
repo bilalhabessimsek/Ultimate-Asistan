@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../screens/calendar_screen.dart';
+import '../services/loop_reminders.dart';
 import '../utils/loop_event_store.dart';
 import '../utils/loop_events.dart';
 
@@ -205,9 +206,24 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
       _state = state;
       _isLoading = false;
     });
+    await _reschedule();
   }
 
   Future<void> _persist() => _store.save(_state);
+
+  /// Kayıt sonrası tüm hatırlatma alarmlarını yeniden kurar.
+  Future<void> _reschedule({bool askPermission = false}) async {
+    final reminders = LoopReminders();
+    if (askPermission &&
+        _state.events.any((e) => e.reminders.isNotEmpty) &&
+        !await reminders.canSchedule()) {
+      await reminders.requestPermission();
+      if (mounted) {
+        _toast('Tam zamanlı bildirim için izin verin.');
+      }
+    }
+    await reminders.replace(loopAlarmPayload(_state, DateTime.now(), 8));
+  }
 
   Future<void> _toggle(LoopEvent event) async {
     _state = tap(_state, event.id, _today, DateTime.now());
@@ -343,7 +359,7 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
                     style: const TextStyle(
                       fontSize: 14,
                       color: Color(0xFF868686),
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
                 ]),
@@ -654,12 +670,7 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
                       for (final minutes in loopReminderOptions)
                         Expanded(
                           child: _reminderChip(
-                            switch (minutes) {
-                              60 => '1 saat önce',
-                              30 => '30 dk önce',
-                              10 => '10 dk önce',
-                              _ => '5 dk önce',
-                            },
+                            loopReminderLabel(minutes),
                             reminders.contains(minutes),
                             () => setSheetState(() {
                               if (reminders.contains(minutes)) {
@@ -715,6 +726,7 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
                         }
                         _state = LoopEventState(events: events, log: _state.log);
                         await _persist();
+                        await _reschedule(askPermission: true);
                         if (!mounted || !ctx.mounted) return;
                         Navigator.pop(ctx, 'save');
                       },
@@ -766,6 +778,7 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
         log: _state.log,
       );
       await _persist();
+      await _reschedule();
       _toast('Rutin silindi.');
     } else if (result == 'save') {
       _toast('Rutin kaydedildi');

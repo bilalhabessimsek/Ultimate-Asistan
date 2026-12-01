@@ -109,6 +109,42 @@ String _startLabel(String key) {
   return "$day ${_monthNames[month - 1]}'tan";
 }
 
+String loopReminderLabel(int minutes) => switch (minutes) {
+      60 => '1 saat önce',
+      30 => '30 dk önce',
+      10 => '10 dk önce',
+      _ => '5 dk önce',
+    };
+
+/// Native alarm köprüsüne gönderilecek, yaklaşan hatırlatmaların listesi.
+List<Map<String, dynamic>> loopAlarmPayload(
+  LoopEventState state,
+  DateTime now,
+  int days,
+) {
+  final alarms = <Map<String, dynamic>>[];
+  for (var d = 0; d < days; d++) {
+    final day = DateTime(now.year, now.month, now.day).add(Duration(days: d));
+    for (final event in state.events) {
+      if (!isDue(event, day)) continue;
+      for (final time in event.times) {
+        final at = DateTime(day.year, day.month, day.day, time ~/ 60, time % 60);
+        for (final minutes in event.reminders) {
+          final when = at.subtract(Duration(minutes: minutes));
+          if (!when.isAfter(now)) continue;
+          alarms.add({
+            'id': alarms.length + 1,
+            'at': when.millisecondsSinceEpoch,
+            'title': event.name,
+            'text': '${loopTimeLabel(time)} için ${loopReminderLabel(minutes)}',
+          });
+        }
+      }
+    }
+  }
+  return alarms;
+}
+
 class LoopEvent {
   final String id;
   final String name;

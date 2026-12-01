@@ -70,6 +70,7 @@ class MainActivity : FlutterActivity() {
     private val filesChannelName = "ultimate_mobile/files"
     private val spectrumChannelName = "ultimate_mobile/spectrum"
     private val mediaNotificationChannelName = "ultimate_mobile/media_notification"
+    private val loopReminderChannelName = "ultimate_mobile/loop_reminders"
     private val permissionRequestCode = 4311
     private val pickFileRequestCode = 4312
     private val createFileRequestCode = 4313
@@ -479,6 +480,24 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // Rutin hatırlatmaları: Android AlarmManager köprüsü.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, loopReminderChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canSchedule" -> result.success(LoopReminder.canSchedule(this))
+                    "requestPermission" -> {
+                        LoopReminder.requestPermission(this)
+                        result.success(true)
+                    }
+                    "replace" -> {
+                        val alarms = call.arguments as? List<*> ?: emptyList<Any>()
+                        LoopReminder.replace(this, alarms)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     /**
