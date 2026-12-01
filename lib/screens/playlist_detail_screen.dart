@@ -24,7 +24,6 @@ class PlaylistDetailScreen extends StatefulWidget {
 
 class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   // Tasarım renkleri (liste_detay_ve_ark_ekleme_ekran).
-  static const Color _bg = Color(0xFF09090B);
   static const Color _card = Color(0xFF111113);
   static const Color _border = Color(0xFF1C1C1F);
   static const Color _muted = Color(0xFF8A8A93);
@@ -189,7 +188,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _bg,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         child: AnimatedBuilder(
           animation: Listenable.merge([_store, _library]),

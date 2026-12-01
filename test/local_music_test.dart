@@ -32,4 +32,12 @@ void main() {
       expect(song.durationLabel, '0:00');
     });
   });
+
+  group('MusicFolder.fromMap', () {
+    test('yol ve sayıyı okur', () {
+      final f = MusicFolder.fromMap({'path': 'Music/', 'count': 12});
+      expect(f.path, 'Music/');
+      expect(f.count, 12);
+    });
+  });
 }

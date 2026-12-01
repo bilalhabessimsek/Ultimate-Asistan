@@ -8,8 +8,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <!-- Bluetooth/kablolu kulaklık tuşlarını almak için -->
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Rutin hatırlatmaları için tam zamanlı alarm (Android 12+) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Pil muafiyeti dialogunu açabilmek için (ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application
         android:label="ultimate_mobile"
         android:name=".UltimateApplication"
@@ -48,6 +50,11 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="ultimate" android:host="notes" />
             </intent-filter>
+            <!-- Samsung hızlı ayar panelindeki "Müzik oynatma" düğmesi -->
+            <intent-filter>
+                <action android:name="android.intent.action.MUSIC_PLAYER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- Simgeye uzun basınca çıkan "Hızlı not" kısayolu -->
             <meta-data
                 android:name="android.app.shortcuts"
@@ -73,6 +80,11 @@
         <!-- Bildirimdeki "Not al" alanına yazılan hızlı notu işler -->
         <receiver
             android:name=".QuickNoteReceiver"
+            android:exported="false" />
+
+        <!-- Rutin saatlerinden önce gelen hatırlatmalar -->
+        <receiver
+            android:name=".LoopReminderReceiver"
             android:exported="false" />
 
         <!-- Bildirim panelindeki müzik kontrolü + arka planda çalma servisi -->

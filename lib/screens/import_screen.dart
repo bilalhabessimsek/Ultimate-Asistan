@@ -28,7 +28,6 @@ class ImportScreen extends StatefulWidget {
 
 class _ImportScreenState extends State<ImportScreen> {
   // Tasarım renkleri (i_e_aktar_import_ekran).
-  static const Color _bg = Color(0xFF0A0A0A);
   static const Color _surface = Color(0xFF121212);
   static const Color _card = Color(0xFF161616);
   static const Color _border = Color(0xFF262626);
@@ -226,7 +225,7 @@ class _ImportScreenState extends State<ImportScreen> {
   Widget build(BuildContext context) {
     final matchedCount = _entries.where((e) => e.matched).length;
     return Scaffold(
-      backgroundColor: _bg,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),

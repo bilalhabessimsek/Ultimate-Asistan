@@ -22,6 +22,7 @@ import org.json.JSONObject
  * Dart kanalı: `ultimate_mobile/quick_note`
  *   save(text, open) -> {ok: Boolean}   (Supabase'e not ekler)
  *   openNew          -> {ok: Boolean}   (Notlar sekmesinde yeni not açar)
+ *   openPlayer       -> {ok: Boolean}   (Player sekmesine geçer)
  */
 object QuickNoteBridge {
     const val CHANNEL = "ultimate_mobile/quick_note"
@@ -43,14 +44,19 @@ object QuickNoteBridge {
     }
 
     /** Notlar sekmesinde yeni not ekranını açar (not metni gerekmez). */
-    fun openNewNote(context: Context) {
+    fun openNewNote(context: Context) = open(context, "openNew")
+
+    /** Hızlı ayarlardaki "Müzik oynatma" düğmesiyle Player sekmesine geçer. */
+    fun openPlayer(context: Context) = open(context, "openPlayer")
+
+    private fun open(context: Context, method: String) {
         val engineId = UltimateApplication.ENGINE_ID
         if (FlutterEngineCache.getInstance().get(engineId) == null) {
             // Motor henüz yoksa sürecin kurulmasını bekle.
-            retryOpen(context.applicationContext, 0)
+            retryOpen(context.applicationContext, method, 0)
             return
         }
-        invokeOpenNew(context.applicationContext, 0)
+        invokeOpen(context.applicationContext, method, 0)
     }
 
     /** Uygulama açılışında bekleyen (gönderilememiş) notları Dart'a gönderir. */
@@ -111,19 +117,19 @@ object QuickNoteBridge {
         handler.postDelayed({ tryDeliver(context, text, open, attempt + 1) }, RETRY_DELAY_MS)
     }
 
-    private fun retryOpen(context: Context, attempt: Int) {
+    private fun retryOpen(context: Context, method: String, attempt: Int) {
         if (attempt >= MAX_ATTEMPTS) return
-        handler.postDelayed({ invokeOpenNew(context, attempt + 1) }, RETRY_DELAY_MS)
+        handler.postDelayed({ invokeOpen(context, method, attempt + 1) }, RETRY_DELAY_MS)
     }
 
-    private fun invokeOpenNew(context: Context, attempt: Int) {
+    private fun invokeOpen(context: Context, method: String, attempt: Int) {
         val engine = FlutterEngineCache.getInstance().get(UltimateApplication.ENGINE_ID) ?: run {
-            retryOpen(context, attempt)
+            retryOpen(context, method, attempt)
             return
         }
         try {
             MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL)
-                .invokeMethod("openNew", null, object : MethodChannel.Result {
+                .invokeMethod(method, null, object : MethodChannel.Result {
                     override fun success(result: Any?) = Unit
 
                     override fun error(
@@ -133,7 +139,7 @@ object QuickNoteBridge {
                     ) {
                         if (attempt < MAX_ATTEMPTS) {
                             handler.postDelayed(
-                                { invokeOpenNew(context, attempt + 1) },
+                                { invokeOpen(context, method, attempt + 1) },
                                 RETRY_DELAY_MS,
                             )
                         }
@@ -142,7 +148,7 @@ object QuickNoteBridge {
                     override fun notImplemented() {
                         if (attempt < MAX_ATTEMPTS) {
                             handler.postDelayed(
-                                { invokeOpenNew(context, attempt + 1) },
+                                { invokeOpen(context, method, attempt + 1) },
                                 RETRY_DELAY_MS,
                             )
                         }

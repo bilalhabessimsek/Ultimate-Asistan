@@ -7,10 +7,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/career_screen.dart';
 import 'screens/dashboard_screen.dart';
+import 'screens/loop_events_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/notes_screen.dart';
 import 'screens/player_screen.dart';
 import 'utils/home_widget_util.dart';
+import 'widgets/app_background.dart';
 
 /// Bildirim, paylaş menüsü ve kısayoldan gelen hızlı not isteklerinin kanalı
 /// (Kotlin tarafındaki `QuickNoteBridge.CHANNEL` ile aynı olmalı).
@@ -19,6 +21,7 @@ const MethodChannel _quickNoteChannel =
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppBackground.load();
 
   // Hızlı not isteklerini erkenden yakala: süreç soğuk başlatıldığında bile
   // bildirim/paylaşım isteği ilk kareyi beklemeden karşılanır.
@@ -52,6 +55,10 @@ Future<Map<String, Object?>> _handleQuickNoteCall(MethodCall call) async {
     case 'openNew':
       MainLayoutScreen.goToTab(1);
       NotesScreen.requestQuickNewNote();
+      return {'ok': true};
+
+    case 'openPlayer':
+      MainLayoutScreen.goToTab(MainLayoutScreen.playerTab);
       return {'ok': true};
   }
   return {'ok': false};
@@ -117,6 +124,8 @@ class UltimateApp extends StatelessWidget {
         fontFamily: 'Segoe UI',
       ),
       home: const AuthGate(),
+      builder: (context, child) =>
+          AppBackground(child: child ?? const SizedBox.shrink()),
     );
   }
 }
@@ -170,7 +179,7 @@ class _AuthGateState extends State<AuthGate> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return const Scaffold(
-        backgroundColor: Color(0xFF0D1117),
+        backgroundColor: Colors.transparent,
         body: Center(child: CircularProgressIndicator(color: Colors.white)),
       );
     }
@@ -189,6 +198,9 @@ class MainLayoutScreen extends StatefulWidget {
 
   /// Alt menüdeki Takvim sekmesinin indeksi.
   static const int calendarTab = 2;
+
+  /// Alt menüdeki Loop Events sekmesinin indeksi.
+  static const int loopEventsTab = 5;
 
   /// Alt sayfalardan liste, bildirimden not, paylaşımdan not, widget'tan
   /// etkinlik gibi istekler için ana sekme yönlendiricisi.
@@ -225,6 +237,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     const CalendarScreen(),
     const PlayerScreen(),
     const CareerScreen(),
+    const LoopEventsScreen(),
   ];
 
   /// Dashboard içindeki kısayolların ("Takvimi aç", "Tümünü gör", plan
@@ -330,6 +343,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                   icon: Icon(Icons.music_note_outlined), label: 'Player'),
               BottomNavigationBarItem(
                   icon: Icon(Icons.code_outlined), label: 'Kariyer'),
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.loop), label: 'Loop'),
             ],
           ),
         ),

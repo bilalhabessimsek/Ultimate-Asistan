@@ -18,8 +18,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
+import android.widget.Toast
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -67,6 +70,7 @@ class MainActivity : FlutterActivity() {
     private val filesChannelName = "ultimate_mobile/files"
     private val spectrumChannelName = "ultimate_mobile/spectrum"
     private val mediaNotificationChannelName = "ultimate_mobile/media_notification"
+    private val loopReminderChannelName = "ultimate_mobile/loop_reminders"
     private val permissionRequestCode = 4311
     private val pickFileRequestCode = 4312
     private val createFileRequestCode = 4313
@@ -76,6 +80,7 @@ class MainActivity : FlutterActivity() {
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingNotificationResult: MethodChannel.Result? = null
     private var pendingImageResult: MethodChannel.Result? = null
+    private var batteryRequestPending = false
 
     // --- Ses spektrumu (mikrofonsuz) -------------------------------------
     // Şarkı dosyası arka planda bir kez çözülüp 8 bantlık (bas -> tiz)
@@ -161,8 +166,9 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Paylaş menüsünden ("Paylaş -> ultimate_mobile") veya `ultimate://notes/add`
-     * bağlantısından (simge kısayolu) gelen isteği işler.
+     * Paylaş menüsünden ("Paylaş -> ultimate_mobile"), `ultimate://notes/add`
+     * bağlantısından (simge kısayolu) veya hızlı ayarlardaki "Müzik oynatma"
+     * düğmesinden gelen isteği işler.
      */
     private fun handleQuickNoteIntent(intent: Intent?) {
         when (intent?.action) {
@@ -187,6 +193,11 @@ class MainActivity : FlutterActivity() {
                     QuickNoteBridge.openNewNote(this)
                     intent.action = Intent.ACTION_MAIN
                 }
+            }
+
+            MediaStore.INTENT_ACTION_MUSIC_PLAYER -> {
+                QuickNoteBridge.openPlayer(this)
+                intent.action = Intent.ACTION_MAIN
             }
         }
     }
@@ -229,6 +240,14 @@ class MainActivity : FlutterActivity() {
                             result.error("no_permission", "Ses izni verilmedi.", null)
                         } else {
                             runAsync(result, "query_failed") { querySongs() }
+                        }
+                    }
+
+                    "getMusicFolders" -> {
+                        if (!hasAudioPermission()) {
+                            result.error("no_permission", "Ses izni verilmedi.", null)
+                        } else {
+                            runAsync(result, "folders_failed") { queryMusicFolders() }
                         }
                     }
 
@@ -456,9 +475,29 @@ class MainActivity : FlutterActivity() {
 
                 "requestPermission" -> requestNotificationPermission(result)
 
+                "requestBatteryOptimization" -> requestBatteryOptimization(result)
+
                 else -> result.notImplemented()
             }
         }
+
+        // Rutin hatırlatmaları: Android AlarmManager köprüsü.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, loopReminderChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canSchedule" -> result.success(LoopReminder.canSchedule(this))
+                    "requestPermission" -> {
+                        LoopReminder.requestPermission(this)
+                        result.success(true)
+                    }
+                    "replace" -> {
+                        val alarms = call.arguments as? List<*> ?: emptyList<Any>()
+                        LoopReminder.replace(this, alarms)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     /**
@@ -482,6 +521,49 @@ class MainActivity : FlutterActivity() {
             arrayOf(Manifest.permission.POST_NOTIFICATIONS),
             notificationRequestCode,
         )
+    }
+
+    /**
+     * Arka planda çalmanın kesilmemesi için pil optimizasyonu muafiyeti ister.
+     * Zaten muafsa sistem penceresini açmaz. Sonuç onResume'da kontrol edilir;
+     * kullanıcı reddettiyse bir kez bilgi gösterilir.
+     */
+    private fun requestBatteryOptimization(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || isIgnoringBatteryOptimizations()) {
+            result.success(true)
+            return
+        }
+        try {
+            batteryRequestPending = true
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            )
+            result.success(true)
+        } catch (e: Exception) {
+            batteryRequestPending = false
+            result.success(false)
+        }
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!batteryRequestPending) return
+        batteryRequestPending = false
+        if (!isIgnoringBatteryOptimizations()) {
+            Toast.makeText(
+                this,
+                "Pil optimizasyonu açık: arka planda müzik kesilebilir. " +
+                    "Ayarlar > Pil bölümünden uygulamaya muafiyet verebilirsiniz.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 
     // ----------------------------------- ses spektrumu (mikrofonsuz analiz)
@@ -1323,6 +1405,27 @@ class MainActivity : FlutterActivity() {
             }
         }
         return songs
+    }
+
+    private fun queryMusicFolders(): List<Map<String, Any?>> {
+        val counts = LinkedHashMap<String, Int>()
+        val relPathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Audio.Media.RELATIVE_PATH
+        } else {
+            MediaStore.Audio.Media.DATA
+        }
+        val projection = arrayOf(relPathColumn)
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+
+        contentResolver.query(audioCollection(), projection, selection, null, null)?.use { cursor ->
+            val pathCol = cursor.getColumnIndex(relPathColumn)
+            while (cursor.moveToNext()) {
+                val raw = if (pathCol >= 0) cursor.getString(pathCol) else null
+                val path = raw?.takeIf { it.isNotBlank() } ?: ""
+                counts[path] = (counts[path] ?: 0) + 1
+            }
+        }
+        return counts.map { (path, count) -> mapOf("path" to path, "count" to count) }
     }
 
     private fun queryPlaylists(): List<Map<String, Any?>> {
