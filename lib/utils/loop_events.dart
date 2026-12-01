@@ -4,8 +4,45 @@ import 'dart:convert';
 
 enum LoopRepeat { daily, everyNDays, yearly }
 
+const List<String> _monthNames = [
+  'Ocak',
+  'Şubat',
+  'Mart',
+  'Nisan',
+  'Mayıs',
+  'Haziran',
+  'Temmuz',
+  'Ağustos',
+  'Eylül',
+  'Ekim',
+  'Kasım',
+  'Aralık',
+];
+
 /// Masaüstündeki formatDateKey ile birebir: 'YYYY-M-D' (sıfır dolgusuz).
 String loopDateKey(DateTime date) => '${date.year}-${date.month}-${date.day}';
+
+/// Satır altındaki küçük açıklama: saat boşsa yalnızca tekrar bilgisi.
+String formatLoopEventMeta(LoopEvent event) {
+  final prefix = event.timeOfDay.isEmpty ? '' : '${event.timeOfDay} · ';
+  switch (event.repeat) {
+    case LoopRepeat.daily:
+      return '${prefix}her gün';
+    case LoopRepeat.everyNDays:
+      return '$prefix${event.everyNDays} günde 1 · ${_startLabel(event.startDate)}';
+    case LoopRepeat.yearly:
+      return '${prefix}her yıl · ${_startLabel(event.startDate)}';
+  }
+}
+
+String _startLabel(String key) {
+  final parts = key.split('-');
+  if (parts.length != 3) return key;
+  final day = int.tryParse(parts[2]);
+  final month = int.tryParse(parts[1]);
+  if (day == null || month == null || month < 1 || month > 12) return key;
+  return "$day ${_monthNames[month - 1]}'tan";
+}
 
 class LoopEvent {
   final String id;
@@ -22,7 +59,7 @@ class LoopEvent {
     this.timesPerDay = 1,
     this.repeat = LoopRepeat.daily,
     this.startDate = '',
-    this.timeOfDay = '08:00',
+    this.timeOfDay = '',
     this.everyNDays = 2,
   });
 
@@ -45,7 +82,7 @@ class LoopEvent {
           orElse: () => LoopRepeat.daily,
         ),
         startDate: (json['startDate'] ?? '').toString(),
-        timeOfDay: (json['timeOfDay'] ?? '08:00').toString(),
+        timeOfDay: (json['timeOfDay'] ?? '').toString(),
         everyNDays: int.tryParse(json['everyNDays']?.toString() ?? '') ?? 2,
       );
 }

@@ -66,4 +66,26 @@ void main() {
     expect(state.log.keys, containsAll(['2026-11-30', '2026-12-1']));
     expect(repetitionCount(state, 'x', DateTime(2026, 11, 30)), 1);
   });
+
+  test('saat boşsa meta yalnızca tekrar bilgisini gösterir', () {
+    final e = LoopEvent(
+      id: 'a',
+      name: 'Bir bardak su iç',
+      repeat: LoopRepeat.daily,
+      startDate: '2026-11-30',
+      timeOfDay: '',
+    );
+    expect(formatLoopEventMeta(e), 'her gün');
+  });
+
+  test('saat varsa meta saati de gösterir', () {
+    final e = LoopEvent(
+      id: 'b',
+      name: 'Dişlerini fırçala',
+      repeat: LoopRepeat.daily,
+      startDate: '2026-11-30',
+      timeOfDay: '08:00',
+    );
+    expect(formatLoopEventMeta(e), '08:00 · her gün');
+  });
 }
