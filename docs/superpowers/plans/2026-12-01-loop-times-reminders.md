@@ -1,6 +1,6 @@
 # Loop rutin: N gün, saat çizgisi ve bildirimler
 
-> **For agentic workers:** REQUIRED SUB-SKILL: executing-plans. Steps use `- [ ]` checkboxes.
+> **For agentic workers:** REQUIRED SUB-SKILL: executing-plans. Steps use `- [x]` checkboxes.
 
 **Goal:** Rutin formunu verilen Figma prototipine göre "Kaç günde bir?" + çoklu saat çizgisi + çoklu hatırlatma çiplerine çevirmek ve seçilen saatlerden Android alarmı kurmak.
 
@@ -35,31 +35,31 @@
 - Modify: `lib/utils/loop_events.dart`
 - Test: `test/loop_events_test.dart`
 
-- [ ] Yeni API için kırmızı testler yaz: `loopTimeLabel`, `loopDefaultTimes`, `loopResizeTimes`, `formatReminderPreview`, `loopAlarmTimes`, `formatLoopEventMeta`, `isDue`, legacy `fromJson`.
-- [ ] Testleri çalıştır, fonksiyonlar olmadığı için kırmızı olduğunu gör.
-- [ ] `LoopEvent` alanlarını `interval`, `times`, `reminders` olarak değiştir; `LoopRepeat` kaldır; legacy JSON dönüşümü ekle.
-- [ ] Yardımcıları uygula; testleri yeşile çevir.
-- [ ] Commit.
+- [x] Yeni API için kırmızı testler yaz: `loopTimeLabel`, `loopDefaultTimes`, `loopResizeTimes`, `formatReminderPreview`, `loopAlarmTimes`, `formatLoopEventMeta`, `isDue`, legacy `fromJson`.
+- [x] Testleri çalıştır, fonksiyonlar olmadığı için kırmızı olduğunu gör.
+- [x] `LoopEvent` alanlarını `interval`, `times`, `reminders` olarak değiştir; `LoopRepeat` kaldır; legacy JSON dönüşümü ekle.
+- [x] Yardımcıları uygula; testleri yeşile çevir.
+- [x] Commit.
 
 ### Task 2: Form ve saat çizgisi
 
 - Modify: `lib/screens/loop_events_screen.dart`
 - Test: `test/screens/loop_events_screen_test.dart`
 
-- [ ] Sheet'te "Kaç günde bir?", "Saatler", "Bildirim", 4 çip ve sürükleme sonrası etiket için kırmızı widget testleri yaz.
-- [ ] "Tekrar şekli" segmentini kaldır; sayısal alan + takvim yan yana; stepper her zaman görünür.
-- [ ] `_Timeline` widget'ı: 24s çizgi, 5dk snap, 48dp dokunma, 44px lane çakışması, canlı etiket.
-- [ ] Çoklu çip + önizleme satırı; kaydederken `times`/`reminders`/`interval` yaz.
-- [ ] Testleri yeşile çevir.
-- [ ] Commit.
+- [x] Sheet'te "Kaç günde bir?", "Saatler", "Bildirim", 4 çip ve sürükleme sonrası etiket için kırmızı widget testleri yaz.
+- [x] "Tekrar şekli" segmentini kaldır; sayısal alan + takvim yan yana; stepper her zaman görünür.
+- [x] `_Timeline` widget'ı: 24s çizgi, 5dk snap, 48dp dokunma, 44px lane çakışması, canlı etiket.
+- [x] Çoklu çip + önizleme satırı; kaydederken `times`/`reminders`/`interval` yaz.
+- [x] Testleri yeşile çevir.
+- [x] Commit.
 
 ### Task 3: Android hatırlatmaları
 
 - Create: `android/.../LoopReminder.kt`, `android/.../LoopReminderReceiver.kt`, `lib/services/loop_reminders.dart`
 - Modify: `AndroidManifest.xml`, `MainActivity.kt`, `loop_events_screen.dart`
 
-- [ ] Dart servis sözleşmesi: `replace(List<Map>)`, `canSchedule()`, `requestPermission()`.
-- [ ] Kotlin `AlarmManager` köprüsü + receiver + bildirim kanalı; izin yoksa inexact fallback.
-- [ ] Kaydet/sil/load sonrası alarm listesini yenile.
-- [ ] `flutter analyze` + `flutter test` + release APK + cihazda doğrulama.
-- [ ] Commit.
+- [x] Dart servis sözleşmesi: `replace(List<Map>)`, `canSchedule()`, `requestPermission()`.
+- [x] Kotlin `AlarmManager` köprüsü + receiver + bildirim kanalı; izin yoksa inexact fallback.
+- [x] Kaydet/sil/load sonrası alarm listesini yenile.
+- [x] `flutter analyze` + `flutter test` + release APK + cihazda doğrulama.
+- [x] Commit.
