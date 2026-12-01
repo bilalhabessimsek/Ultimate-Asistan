@@ -2,7 +2,9 @@
 
 import 'dart:convert';
 
-enum LoopRepeat { daily, everyNDays, yearly }
+const int loopMaxMinutes = 1435;
+const int loopStepMinutes = 5;
+const List<int> loopReminderOptions = [60, 30, 10, 5];
 
 const List<String> _monthNames = [
   'Ocak',
@@ -22,17 +24,80 @@ const List<String> _monthNames = [
 /// Masaüstündeki formatDateKey ile birebir: 'YYYY-M-D' (sıfır dolgusuz).
 String loopDateKey(DateTime date) => '${date.year}-${date.month}-${date.day}';
 
-/// Satır altındaki küçük açıklama: saat boşsa yalnızca tekrar bilgisi.
-String formatLoopEventMeta(LoopEvent event) {
-  final prefix = event.timeOfDay.isEmpty ? '' : '${event.timeOfDay} · ';
-  switch (event.repeat) {
-    case LoopRepeat.daily:
-      return '${prefix}her gün';
-    case LoopRepeat.everyNDays:
-      return '$prefix${event.everyNDays} günde 1 · ${_startLabel(event.startDate)}';
-    case LoopRepeat.yearly:
-      return '${prefix}her yıl · ${_startLabel(event.startDate)}';
+/// Dakikayı prototipteki gibi 'HH:mm' yapar; gece yarısını iki yöne de taşır.
+String loopTimeLabel(int minutes) {
+  final dayMinute = ((minutes % 1440) + 1440) % 1440;
+  return '${(dayMinute ~/ 60).toString().padLeft(2, '0')}:'
+      '${(dayMinute % 60).toString().padLeft(2, '0')}';
+}
+
+/// [count] tekrar için 5 dakikaya hizalı eşit aralıklı saatler.
+List<int> loopDefaultTimes(int count) => List<int>.generate(
+      count.clamp(1, 10),
+      (i) => (((i + 1) * 1440 / (count + 1) / 5).round() * 5),
+    );
+
+bool _sameTimes(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
   }
+  return true;
+}
+
+/// Stepper değişince işaretçi sayısını ayarlar; özel saatleri korur.
+List<int> loopResizeTimes(List<int> times, int target) {
+  final count = target.clamp(1, 10);
+  if (times.length == count) return List<int>.from(times);
+  if (times.length < count && _sameTimes(times, loopDefaultTimes(times.length))) {
+    return loopDefaultTimes(count);
+  }
+  final result = List<int>.from(times);
+  if (result.length > count) return result.sublist(0, count);
+  final defaults = loopDefaultTimes(count);
+  while (result.length < count) {
+    var next = defaults[result.length];
+    var guard = 0;
+    while (result.contains(next) && guard++ < 288) {
+      next = (next + loopStepMinutes) % 1440;
+    }
+    result.add(next);
+  }
+  return result;
+}
+
+/// Satır altındaki küçük açıklama: saatler sıralı, 1 gün her gün demek.
+String formatLoopEventMeta(LoopEvent event) {
+  if (event.interval > 1) {
+    return '${event.interval} günde bir · ${_startLabel(event.startDate)}';
+  }
+  if (event.times.isEmpty) return 'her gün';
+  final labels = [...event.times]..sort();
+  return '${labels.map(loopTimeLabel).join(' · ')} · her gün';
+}
+
+/// Prototipteki canlı önizleme satırı; çipler büyükten küçüğe sıralanır.
+String formatReminderPreview(List<int> times, List<int> reminders) {
+  if (times.isEmpty || reminders.isEmpty) return '';
+  final first = times.first;
+  final labels = [...reminders]..sort((a, b) => b.compareTo(a));
+  return '${loopTimeLabel(first)} → '
+      '${labels.map((m) {
+        final at = first - m;
+        return '${loopTimeLabel(at)}${at < 0 ? ' (önceki gün)' : ''}';
+      }).join(' · ')}';
+}
+
+/// Bir gün için tüm (saat × hatırlatma) alarm zamanları.
+List<DateTime> loopAlarmTimes(LoopEvent event, DateTime day) {
+  final alarms = <DateTime>[];
+  for (final time in event.times) {
+    final at = DateTime(day.year, day.month, day.day, time ~/ 60, time % 60);
+    for (final minutes in event.reminders) {
+      alarms.add(at.subtract(Duration(minutes: minutes)));
+    }
+  }
+  return alarms;
 }
 
 String _startLabel(String key) {
@@ -48,43 +113,78 @@ class LoopEvent {
   final String id;
   final String name;
   final int timesPerDay;
-  final LoopRepeat repeat;
+  /// Kaç günde bir: 1 = her gün.
+  final int interval;
   final String startDate;
-  final String timeOfDay;
-  final int everyNDays;
+  /// Gece yarısından itibaren dakika (0..1435, 5'er adım).
+  final List<int> times;
+  /// Kaç dakika önce hatırlatılacak (60/30/10/5).
+  final List<int> reminders;
 
   LoopEvent({
     required this.id,
     required this.name,
     this.timesPerDay = 1,
-    this.repeat = LoopRepeat.daily,
+    this.interval = 1,
     this.startDate = '',
-    this.timeOfDay = '',
-    this.everyNDays = 2,
+    this.times = const [],
+    this.reminders = const [],
   });
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'timesPerDay': timesPerDay,
-        'repeat': repeat.name,
+        'interval': interval,
         'startDate': startDate,
-        'timeOfDay': timeOfDay,
-        'everyNDays': everyNDays,
+        'times': times,
+        'reminders': reminders,
       };
 
-  factory LoopEvent.fromJson(Map<String, dynamic> json) => LoopEvent(
-        id: (json['id'] ?? '').toString(),
-        name: (json['name'] ?? '').toString(),
-        timesPerDay: int.tryParse(json['timesPerDay']?.toString() ?? '') ?? 1,
-        repeat: LoopRepeat.values.firstWhere(
-          (r) => r.name == json['repeat'],
-          orElse: () => LoopRepeat.daily,
-        ),
-        startDate: (json['startDate'] ?? '').toString(),
-        timeOfDay: (json['timeOfDay'] ?? '').toString(),
-        everyNDays: int.tryParse(json['everyNDays']?.toString() ?? '') ?? 2,
-      );
+  factory LoopEvent.fromJson(Map<String, dynamic> json) {
+    // Eski kayıtlar: repeat + everyNDays + tek 'HH:mm' alanı.
+    final repeat = (json['repeat'] ?? '').toString();
+    final legacyDays = int.tryParse(json['everyNDays']?.toString() ?? '');
+    final parsedInterval = int.tryParse(json['interval']?.toString() ?? '');
+    final interval = parsedInterval ??
+        (repeat == 'everyNDays' ? (legacyDays ?? 2) : 1);
+
+    final raw = json['times'];
+    List<int> times;
+    if (raw is List) {
+      times = raw
+          .map((t) => int.tryParse(t.toString()) ?? -1)
+          .where((t) => t >= 0 && t <= loopMaxMinutes)
+          .toList();
+    } else {
+      final parts = (json['timeOfDay'] ?? '').toString().split(':');
+      final hour = parts.isEmpty ? null : int.tryParse(parts[0]);
+      final minute = parts.length > 1 ? int.tryParse(parts[1]) : 0;
+      times = (hour != null &&
+              minute != null &&
+              hour >= 0 &&
+              hour < 24 &&
+              minute >= 0 &&
+              minute < 60)
+          ? [hour * 60 + minute]
+          : <int>[];
+    }
+
+    final reminders = (json['reminders'] as List? ?? const [])
+        .map((m) => int.tryParse(m.toString()) ?? -1)
+        .where((m) => loopReminderOptions.contains(m))
+        .toList();
+
+    return LoopEvent(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      timesPerDay: int.tryParse(json['timesPerDay']?.toString() ?? '') ?? 1,
+      interval: interval > 0 ? interval : 1,
+      startDate: (json['startDate'] ?? '').toString(),
+      times: times,
+      reminders: reminders,
+    );
+  }
 }
 
 class LoopEventState {
@@ -131,22 +231,12 @@ DateTime _startDay(String key, DateTime day) {
 }
 
 bool isDue(LoopEvent event, DateTime day) {
-  switch (event.repeat) {
-    case LoopRepeat.daily:
-      return true;
-    case LoopRepeat.everyNDays:
-      final start = _startDay(event.startDate, day);
-      final diff =
-          DateTime.utc(day.year, day.month, day.day).difference(start).inDays;
-      final n = event.everyNDays > 0 ? event.everyNDays : 2;
-      return diff % n == 0;
-    case LoopRepeat.yearly:
-      final start = _startDay(event.startDate, day);
-      if (start.month == 2 && start.day == 29) {
-        return day.month == 2 && (day.day == 28 || day.day == 29);
-      }
-      return start.month == day.month && start.day == day.day;
-  }
+  final start = _startDay(event.startDate, day);
+  final diff =
+      DateTime.utc(day.year, day.month, day.day).difference(start).inDays;
+  if (diff < 0) return false;
+  final n = event.interval > 0 ? event.interval : 1;
+  return diff % n == 0;
 }
 
 int repetitionCount(LoopEventState state, String id, DateTime day) =>

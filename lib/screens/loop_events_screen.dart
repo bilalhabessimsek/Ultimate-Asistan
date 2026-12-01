@@ -19,6 +19,164 @@ const List<String> _monthNames = [
   'Aralık',
 ];
 
+/// 24 saatlik çizgi: işaretçiler 5 dakika adımında sürüklenir.
+class _Timeline extends StatefulWidget {
+  final List<int> times;
+  final ValueChanged<List<int>> onChanged;
+
+  const _Timeline({required this.times, required this.onChanged});
+
+  @override
+  State<_Timeline> createState() => _TimelineState();
+}
+
+class _TimelineState extends State<_Timeline> {
+  final GlobalKey _trackKey = GlobalKey();
+
+  void _move(int index, Offset global) {
+    final box = _trackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || box.size.width <= 0) return;
+    final local = box.globalToLocal(global);
+    final minutes = (local.dx / box.size.width * 1440 / 5).round() * 5;
+    final next = List<int>.from(widget.times);
+    final value = minutes.clamp(0, loopMaxMinutes);
+    if (next[index] == value) return;
+    next[index] = value;
+    widget.onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final occupied = <double>[];
+        final lanes = List<int>.filled(widget.times.length, 0);
+        final ordered = List<int>.generate(widget.times.length, (i) => i)
+          ..sort((a, b) => widget.times[a].compareTo(widget.times[b]));
+        for (final i in ordered) {
+          final x = (widget.times[i] / 1440 * width).clamp(20.0, width - 20.0);
+          var lane = occupied.indexWhere((last) => x - last >= 44);
+          if (lane < 0) lane = occupied.length;
+          occupied.addAll(List<double>.filled(lane - occupied.length + 1, -1e9));
+          occupied[lane] = x;
+          lanes[i] = lane;
+        }
+        final trackY = 30.0 + (occupied.length > 1 ? (occupied.length - 1) * 20 : 0);
+
+        return SizedBox(
+          key: const Key('loop-timeline-track'),
+          height: trackY + 39,
+          child: Stack(
+            key: _trackKey,
+            children: [
+              Positioned(
+                top: trackY,
+                left: 0,
+                right: 0,
+                height: 4,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF363636),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              for (final hour in [0, 4, 8, 12, 16, 20, 24])
+                Positioned(
+                  left: hour / 24 * width - 12,
+                  top: trackY - 3,
+                  width: 24,
+                  child: Column(
+                    children: [
+                      const SizedBox(
+                        height: 10,
+                        width: 1,
+                        child: ColoredBox(color: Color(0xFF6A6A6A)),
+                      ),
+                      Text(
+                        hour.toString().padLeft(2, '0'),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFFA4A4A4),
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              for (var i = 0; i < widget.times.length; i++)
+                Positioned(
+                  key: ValueKey('loop-time-label-$i'),
+                  left: (widget.times[i] / 1440 * width - 28).clamp(0.0, width - 56.0),
+                  top: trackY - 30 - lanes[i] * 20,
+                  width: 56,
+                  child: Text(
+                    loopTimeLabel(widget.times[i]),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Colors.white,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              for (var i = 0; i < widget.times.length; i++)
+                Positioned(
+                  left: widget.times[i] / 1440 * width - 24,
+                  top: trackY - 22,
+                  child: Semantics(
+                    slider: true,
+                    label: '${i + 1}. tekrar saati',
+                    value: loopTimeLabel(widget.times[i]),
+                    increasedValue: loopTimeLabel(
+                        (widget.times[i] + 5).clamp(0, loopMaxMinutes)),
+                    decreasedValue: loopTimeLabel(
+                        (widget.times[i] - 5).clamp(0, loopMaxMinutes)),
+                    onIncrease: () => widget.onChanged([
+                      for (var j = 0; j < widget.times.length; j++)
+                        j == i
+                            ? (widget.times[j] + 5).clamp(0, loopMaxMinutes)
+                            : widget.times[j],
+                    ]),
+                    onDecrease: () => widget.onChanged([
+                      for (var j = 0; j < widget.times.length; j++)
+                        j == i
+                            ? (widget.times[j] - 5).clamp(0, loopMaxMinutes)
+                            : widget.times[j],
+                    ]),
+                    child: GestureDetector(
+                      key: Key('loop-time-marker-$i'),
+                      behavior: HitTestBehavior.opaque,
+                      onHorizontalDragStart: (d) => _move(i, d.globalPosition),
+                      onHorizontalDragUpdate: (d) => _move(i, d.globalPosition),
+                      child: const SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Center(
+                          child: SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Bugünün tekrarlayan rutinlerini listeler; her satıra dokunarak işaretle,
 /// uzun basınca düzenleme sayfasını açar.
 class LoopEventsScreen extends StatefulWidget {
@@ -185,7 +343,7 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
                     style: const TextStyle(
                       fontSize: 14,
                       color: Color(0xFF868686),
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ]),
@@ -255,7 +413,13 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
     );
   }
 
-  Widget _stepper(int value, VoidCallback minus, VoidCallback plus) {
+  Widget _stepper(
+    int value,
+    VoidCallback minus,
+    VoidCallback plus, {
+    String? minusKey,
+    String? plusKey,
+  }) {
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFF0C0C0C),
@@ -266,6 +430,7 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
+            key: minusKey == null ? null : Key(minusKey),
             onPressed: value <= 1 ? null : minus,
             icon: const Icon(Icons.remove, size: 20),
             color: Colors.white,
@@ -280,6 +445,7 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
             ),
           ),
           IconButton(
+            key: plusKey == null ? null : Key(plusKey),
             onPressed: value >= 10 ? null : plus,
             icon: const Icon(Icons.add, size: 20),
             color: Colors.white,
@@ -290,21 +456,50 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
     );
   }
 
-  String _repeatLabel(LoopRepeat repeat) => switch (repeat) {
-        LoopRepeat.daily => 'Her gün',
-        LoopRepeat.everyNDays => 'N günde bir',
-        LoopRepeat.yearly => 'Her yıl',
-      };
+  Widget _reminderChip(String label, bool selected, VoidCallback onTap) {
+    return SizedBox(
+      height: 48,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Semantics(
+          button: true,
+          selected: selected,
+          child: Container(
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(
+              color: selected ? const Color(0xFF363636) : const Color(0xFF0C0C0C),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: selected ? const Color(0xFF363636) : const Color(0x1AFFFFFF),
+              ),
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                color: selected ? Colors.white : const Color(0xFFAFAFAF),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> _openEventDialog({LoopEvent? event}) async {
     final isEditing = event != null;
     final nameController = TextEditingController(text: event?.name ?? '');
-    final timeController = TextEditingController(text: event?.timeOfDay ?? '');
-    final everyNDaysController =
-        TextEditingController(text: '${event?.everyNDays ?? 2}');
+    final intervalController =
+        TextEditingController(text: '${event?.interval ?? 1}');
     var timesPerDay = event?.timesPerDay ?? 1;
-    var repeat = event?.repeat ?? LoopRepeat.daily;
     var startDate = event?.startDate ?? formatDateKey(_today);
+    var times = event != null && event.times.isNotEmpty
+        ? List<int>.from(event.times)
+        : loopDefaultTimes(timesPerDay);
+    var reminders =
+        event != null ? List<int>.from(event.reminders) : <int>[];
 
     final result = await showModalBottomSheet<String?>(
       context: context,
@@ -357,6 +552,72 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
                     hint: 'Örn. Dişlerini fırçala',
                     maxLength: 60,
                   ),
+                  const SizedBox(height: 16),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _label('Kaç günde bir?'),
+                            _field(intervalController,
+                                keyboardType: TextInputType.number),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _label('Başlangıç tarihi'),
+                            GestureDetector(
+                              onTap: () async {
+                                final picked = await showDatePicker(
+                                  context: ctx,
+                                  initialDate: _parseDate(startDate) ?? _today,
+                                  firstDate: DateTime(2000),
+                                  lastDate: DateTime(2100),
+                                );
+                                if (picked != null) {
+                                  setSheetState(
+                                      () => startDate = formatDateKey(picked));
+                                }
+                              },
+                              child: Container(
+                                height: 48,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 12),
+                                alignment: Alignment.centerLeft,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0C0C0C),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                      color: const Color(0x1AFFFFFF)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        startDate,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          color: Color(0xFFE9E9E9),
+                                        ),
+                                      ),
+                                    ),
+                                    const Icon(Icons.calendar_today_outlined,
+                                        size: 20, color: Colors.white),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 20),
                   Row(
                     children: [
@@ -367,113 +628,63 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
                       const Spacer(),
                       _stepper(
                         timesPerDay,
-                        () => setSheetState(() => timesPerDay--),
-                        () => setSheetState(() => timesPerDay++),
+                        () => setSheetState(() {
+                          timesPerDay--;
+                          times = loopResizeTimes(times, timesPerDay);
+                        }),
+                        () => setSheetState(() {
+                          timesPerDay++;
+                          times = loopResizeTimes(times, timesPerDay);
+                        }),
+                        minusKey: 'loop-target-minus',
+                        plusKey: 'loop-target-plus',
                       ),
                     ],
                   ),
-                  const SizedBox(height: 20),
-                  _label('Tekrar şekli'),
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0C0C0C),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0x1AFFFFFF)),
-                    ),
-                    child: Row(
-                      children: [
-                        for (final option in LoopRepeat.values)
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () =>
-                                  setSheetState(() => repeat = option),
-                              child: Container(
-                                height: 44,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: repeat == option
-                                      ? const Color(0xFF363636)
-                                      : null,
-                                  borderRadius: BorderRadius.circular(7),
-                                ),
-                                child: Text(
-                                  _repeatLabel(option),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: repeat == option
-                                        ? Colors.white
-                                        : const Color(0xFFAFAFAF),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
+                  const SizedBox(height: 16),
+                  _label('Saatler'),
+                  _Timeline(
+                    times: times,
+                    onChanged: (value) => setSheetState(() => times = value),
                   ),
-                  if (repeat == LoopRepeat.everyNDays) ...[
-                    const SizedBox(height: 16),
-                    _label('Kaç günde bir?'),
-                    _field(everyNDaysController, keyboardType: TextInputType.number),
-                  ],
-                  const SizedBox(height: 20),
-                  _label('Başlangıç tarihi'),
-                  GestureDetector(
-                    onTap: () async {
-                      final picked = await showDatePicker(
-                        context: ctx,
-                        initialDate: _parseDate(startDate) ?? _today,
-                        firstDate: DateTime(2000),
-                        lastDate: DateTime(2100),
-                      );
-                      if (picked != null) {
-                        setSheetState(() => startDate = formatDateKey(picked));
-                      }
-                    },
-                    child: Container(
-                      height: 48,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      alignment: Alignment.centerLeft,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0C0C0C),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0x1AFFFFFF)),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              startDate,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                color: Color(0xFFE9E9E9),
-                              ),
-                            ),
-                          ),
-                          const Icon(Icons.calendar_today_outlined,
-                              size: 20, color: Colors.white),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  const Row(
+                  const SizedBox(height: 12),
+                  _label('Bildirim'),
+                  Row(
                     children: [
-                      Text('Saat',
-                          style: TextStyle(fontSize: 13, color: Color(0xFFBABABA))),
-                      Spacer(),
-                      Text('İsteğe bağlı',
-                          style: TextStyle(fontSize: 13, color: Color(0xFF8E8E8E))),
+                      for (final minutes in loopReminderOptions)
+                        Expanded(
+                          child: _reminderChip(
+                            switch (minutes) {
+                              60 => '1 saat önce',
+                              30 => '30 dk önce',
+                              10 => '10 dk önce',
+                              _ => '5 dk önce',
+                            },
+                            reminders.contains(minutes),
+                            () => setSheetState(() {
+                              if (reminders.contains(minutes)) {
+                                reminders.remove(minutes);
+                              } else {
+                                reminders.add(minutes);
+                              }
+                            }),
+                          ),
+                        ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  _field(
-                    timeController,
-                    hint: 'HH:mm',
-                    keyboardType: TextInputType.datetime,
-                  ),
-                  const SizedBox(height: 28),
+                  if (reminders.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        formatReminderPreview(times, reminders),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFFA4A4A4),
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 20),
                   SizedBox(
                     height: 48,
                     child: ElevatedButton(
@@ -483,16 +694,16 @@ class _LoopEventsScreenState extends State<LoopEventsScreen> {
                           _toast('Rutin adı boş olamaz.', error: true);
                           return;
                         }
-                        final n = int.tryParse(everyNDaysController.text.trim());
+                        final n = int.tryParse(intervalController.text.trim());
                         final newEvent = LoopEvent(
                           id: event?.id ??
                               DateTime.now().microsecondsSinceEpoch.toString(),
                           name: name,
                           timesPerDay: timesPerDay.clamp(1, 10).toInt(),
-                          repeat: repeat,
+                          interval: (n != null && n > 0) ? n : 1,
                           startDate: startDate,
-                          timeOfDay: timeController.text.trim(),
-                          everyNDays: (n != null && n > 0) ? n : 2,
+                          times: loopResizeTimes(times, timesPerDay),
+                          reminders: List<int>.from(reminders),
                         );
                         final events = List<LoopEvent>.from(_state.events);
                         final index =

@@ -10,7 +10,7 @@ void main() {
         id: 'yerel',
         name: 'Diş',
         timesPerDay: 3,
-        repeat: LoopRepeat.daily,
+        interval: 1,
         startDate: '2026-11-30',
       ),
     ]);
@@ -19,7 +19,7 @@ void main() {
         id: 'uzak',
         name: 'Banyo',
         timesPerDay: 1,
-        repeat: LoopRepeat.daily,
+        interval: 1,
         startDate: '2026-11-1',
       ),
     ]);
