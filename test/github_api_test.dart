@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ultimate_mobile/utils/github_api.dart';
 
@@ -107,6 +109,139 @@ void main() {
         () => buildGithubReposUri(apiUrl: 'https://', username: 'bilal'),
         throwsA(isA<FormatException>()),
       );
+    });
+  });
+
+  group('API sırrı ayrıştırma / geri ekleme', () {
+    test('userinfo ve token çıkarılır, temiz URL sır içermez', () {
+      final split = splitApiSecret(
+        'https://user:pass@proxy.example.com/api/repos?token=s3cr3t&page=2&username={username}',
+      );
+
+      expect(split.cleanUrl,
+          'https://proxy.example.com/api/repos?page=2&username={username}');
+      expect(split.cleanUrl, isNot(contains('user:pass')));
+      expect(split.cleanUrl, isNot(contains('s3cr3t')));
+      expect(split.secret, contains('user:pass'));
+      expect(split.secret, contains('s3cr3t'));
+    });
+
+    test('key parametresi de çıkarılır', () {
+      final split =
+          splitApiSecret('https://proxy.example.com/api/projeler?key=abc123');
+      expect(split.cleanUrl, 'https://proxy.example.com/api/projeler');
+      expect(split.secret, contains('abc123'));
+    });
+
+    test('geri ekleme kullanılabilir URL üretir', () {
+      final split = splitApiSecret(
+        'https://u:p@proxy.example.com/repos?token=abc&page=2',
+      );
+      final uri = Uri.parse(attachApiSecret(split.cleanUrl, split.secret));
+
+      expect(uri.userInfo, 'u:p');
+      expect(uri.queryParameters['token'], 'abc');
+      expect(uri.queryParameters['page'], '2');
+    });
+
+    test('yer tutucu korunur ve istek adresinde doldurulur', () {
+      final split = splitApiSecret(
+        'https://proxy.example.com/repos?username={username}&token=t',
+      );
+      expect(split.cleanUrl,
+          'https://proxy.example.com/repos?username={username}');
+
+      final uri = buildGithubReposUri(
+        apiUrl: attachApiSecret(split.cleanUrl, split.secret),
+        username: 'bilal',
+      );
+      expect(uri.queryParameters['username'], 'bilal');
+      expect(uri.queryParameters['token'], 't');
+    });
+
+    test('sırsız adres değişmeden geçer', () {
+      const url = 'https://proxy.example.com/api/projeler?x=1';
+      final split = splitApiSecret(url);
+      expect(split.cleanUrl, url);
+      expect(split.secret, '');
+      expect(attachApiSecret(split.cleanUrl, split.secret), url);
+    });
+  });
+
+  group('API sırrı — ham değer koruma ve hata güvenliği', () {
+    test('+ içeren token ham baytlarıyla korunur', () {
+      final split =
+          splitApiSecret('https://proxy.example.com/api?token=a+b&x=1');
+      expect(split.cleanUrl, 'https://proxy.example.com/api?x=1');
+      expect(split.secret, contains('a+b'));
+
+      final attached = attachApiSecret(split.cleanUrl, split.secret);
+      expect(attached, 'https://proxy.example.com/api?x=1&token=a+b');
+      expect(attached, isNot(contains('token=a%20b')));
+    });
+
+    test('apikey / password / sig gibi sır anahtarları temizlenir', () {
+      final split = splitApiSecret(
+        'https://proxy.example.com/api?API_KEY=s3cr3t&apikey=x&password=pw&sig=sg',
+      );
+
+      expect(split.cleanUrl, 'https://proxy.example.com/api');
+      expect(split.secret, contains('API_KEY=s3cr3t'));
+      expect(split.secret, contains('apikey=x'));
+      expect(split.secret, contains('password=pw'));
+      expect(split.secret, contains('sig=sg'));
+      expect(sanitizeApiErrorText('boom https://proxy.example.com/api?API_KEY=s3cr3t'),
+          isNot(contains('s3cr3t')));
+    });
+
+    test('access_token içindeki + ham baytlarıyla korunur', () {
+      final split = splitApiSecret(
+        'https://proxy.example.com/api?access_token=a+b&x=1',
+      );
+
+      expect(split.cleanUrl, 'https://proxy.example.com/api?x=1');
+      expect(split.secret, contains('a+b'));
+      expect(attachApiSecret(split.cleanUrl, split.secret),
+          'https://proxy.example.com/api?x=1&access_token=a+b');
+    });
+
+    test('yinelenen token parametrelerinin hiçbiri kaybolmaz', () {
+      final split = splitApiSecret(
+        'https://proxy.example.com/api?token=a&token=b&page=1',
+      );
+      expect(split.cleanUrl, 'https://proxy.example.com/api?page=1');
+
+      final attached = attachApiSecret(split.cleanUrl, split.secret);
+      expect(attached,
+          'https://proxy.example.com/api?page=1&token=a&token=b');
+    });
+
+    test('bozuk adreslerdeki sır temiz URL\'ye sızmaz', () {
+      for (final raw in [
+        'https://[::1/api?token=s3cr3t',
+        'ht tp://user:pass@proxy.example.com/api?token=s3cr3t',
+      ]) {
+        final split = splitApiSecret(raw);
+        expect(split.cleanUrl, isNot(contains('s3cr3t')), reason: raw);
+        expect(split.cleanUrl, isNot(contains('user:pass')), reason: raw);
+        expect(split.secret, isNotEmpty, reason: raw);
+        expect(attachApiSecret(split.cleanUrl, split.secret),
+            contains('s3cr3t'), reason: raw);
+      }
+    });
+
+    test('hata metnindeki istek adresinin sırrı silinir', () {
+      final error = HttpException(
+        'boom',
+        uri: Uri.parse(
+            'https://user:pass@proxy.example.com/api?token=s3cr3t'),
+      ).toString();
+      final safe = sanitizeApiErrorText(error);
+
+      expect(error, contains('s3cr3t'));
+      expect(safe, isNot(contains('user:pass')));
+      expect(safe, isNot(contains('s3cr3t')));
+      expect(safe, contains('boom'));
     });
   });
 

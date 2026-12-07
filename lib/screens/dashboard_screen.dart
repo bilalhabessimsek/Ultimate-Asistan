@@ -84,7 +84,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _initConnectivity() async {
     try {
       final result = await Connectivity().checkConnectivity();
-      if (mounted) setState(() => _connectivity = _primaryResult(result));
+      if (!mounted) return;
+      setState(() => _connectivity = _primaryResult(result));
     } catch (err) {
       debugPrint('Bağlantı durumu okunamadı: $err');
     }

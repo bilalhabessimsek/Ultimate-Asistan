@@ -460,8 +460,10 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                       onTap: () async {
                         await PlayerController.instance.setQueue(
                           _visibleSongs,
-                          startAt: _visibleSongs.indexOf(song),
+                          autoPlay: false,
                         );
+                        final idx = PlayerController.instance.queue.indexOf(song);
+                        await PlayerController.instance.promoteAndPlay(idx);
                         if (!mounted) return;
                         await _openPlayerScreen();
                       },

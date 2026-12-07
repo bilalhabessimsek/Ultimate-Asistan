@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+/// Ham şifreyi doğrular; auth'a gönderilecek değeri değiştirmeden döndürür.
+/// Yalnızca boşluk içeren şifreler reddedilir (null).
+String? prepareLoginPassword(String rawPassword) {
+  if (rawPassword.trim().isEmpty) return null;
+  return rawPassword;
+}
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -31,9 +38,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       final email = _emailController.text.trim();
-      final password = _passwordController.text.trim();
+      final password = prepareLoginPassword(_passwordController.text);
 
-      if (email.isEmpty || password.isEmpty) {
+      if (email.isEmpty || password == null) {
         throw 'E-posta ve şifre boş bırakılamaz.';
       }
 

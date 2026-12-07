@@ -8,7 +8,9 @@ void main() {
       final profile = CvProfile.defaults(template);
       final report = analyzeCv(profile, template);
 
-      expect(report.score, 100);
+      // PDF metni varsayılana geçtiği için kalıp anahtar kelimelerinin bir
+      // kısmı artık birebir geçmiyor; ATS "dostu" eşiği korunmalı.
+      expect(report.score, greaterThanOrEqualTo(90));
       expect(report.criteria, hasLength(11));
       expect(report.verdict, 'ATS dostu');
     });
@@ -107,6 +109,127 @@ void main() {
       expect(decoded.repos.single.name, 'ultimate_mobile');
       expect(decoded.title, 'İlk kayıt');
       expect(first.signature, second.signature);
+    });
+
+    test('görsel düzen seçimi anlık görüntüde saklanır', () {
+      final now = DateTime.utc(2026, 11, 23);
+      final profile = CvProfile.defaults(templateById('software'));
+      final snapshot = CvSnapshot(
+        profile: profile,
+        templateId: 'software',
+        themeId: 'grafit',
+        layoutId: 'ogrenci',
+        repos: const [],
+        savedAt: now,
+      );
+
+      expect(layoutById(null).id, 'klasik');
+      expect(layoutById('ogrenci').name, 'Öğrenci / Staj');
+      expect(profile.projects, contains('KritikHastaTakipAPI'));
+      expect(CvSnapshot.fromJson(snapshot.toJson()).layoutId, 'ogrenci');
+      expect(
+        CvSnapshot.fromJson({...snapshot.toJson()}..remove('layoutId')).layoutId,
+        'klasik',
+      );
+      final entry = CvHistoryEntry(
+        id: 'v-1',
+        title: 'Staj',
+        profile: profile,
+        templateId: snapshot.templateId,
+        themeId: snapshot.themeId,
+        layoutId: snapshot.layoutId,
+        repos: const [],
+        savedAt: now,
+      );
+      expect(CvHistoryEntry.fromJson(entry.toJson()).layoutId, 'ogrenci');
+    });
+  });
+
+  group('CV proje seçimi ve iletişim alanları', () {
+    final repos = [
+      const GithubRepo(
+        name: 'a-repo',
+        description: 'BIRINCI ACIKLAMA',
+        language: 'C#',
+        stars: 1,
+        archived: false,
+      ),
+      const GithubRepo(
+        name: 'b-repo',
+        description: 'IKINCI ACIKLAMA',
+        language: 'Dart',
+        stars: 2,
+        archived: false,
+      ),
+    ];
+
+    CvProfile profileWith(Map<String, dynamic> extra) => CvProfile.fromJson({
+          ...CvProfile.defaults(templateById('software')).toJson(),
+          ...extra,
+        });
+
+    test('seçilmeyen repo CV metnine girmez', () {
+      final p = profileWith({'selectedRepoNames': ['b-repo']});
+      final projects = mergeReposIntoProjects(p, repos).projects;
+      expect(projects, isNot(contains('BIRINCI ACIKLAMA')));
+      expect(projects, contains('IKINCI ACIKLAMA'));
+    });
+
+    test('boş seçim hiç repo eklemez, null seçim tümünü ekler', () {
+      final none = profileWith({'selectedRepoNames': <String>[]});
+      expect(mergeReposIntoProjects(none, repos).projects,
+          isNot(contains('BIRINCI ACIKLAMA')));
+      final all = profileWith({'selectedRepoNames': null});
+      expect(mergeReposIntoProjects(all, repos).projects,
+          contains('BIRINCI ACIKLAMA'));
+    });
+
+    test('repo düzenlemeleri tek satır biçimine uygulanır', () {
+      final p = profileWith({
+        'selectedRepoNames': ['b-repo'],
+        'repoEdits': {
+          'b-repo': {
+            'name': 'B Projesi',
+            'date': 'Oca 2026',
+            'tech': 'Dart / Flutter',
+            'description': 'Düzenli açıklama',
+            'link': 'github.com/x/b-repo',
+          },
+        },
+      });
+      expect(
+        mergeReposIntoProjects(p, repos).projects,
+        contains(
+            'Oca 2026 | Dart / Flutter | B Projesi — Düzenli açıklama (github.com/x/b-repo)'),
+      );
+    });
+
+    test('telefon ve e-posta düz metinde ve JSON çıktısında', () {
+      final p = profileWith({
+        'phone': '0533 561 20 92',
+        'email': 'test@example.com',
+      });
+      final text = buildCvPlainText(p);
+      expect(text, contains('0533 561 20 92'));
+      expect(text, contains('test@example.com'));
+      expect(p.toJson()['phone'], '0533 561 20 92');
+      expect(p.toJson()['email'], 'test@example.com');
+      expect(p.toJson()['selectedRepoNames'], isNull);
+      expect(p.toJson()['repoEdits'], isEmpty);
+    });
+
+    test('profil JSON anahtarları masaüstü sözleşmesiyle aynı', () {
+      final keys = CvProfile.defaults(templateById('software'))
+          .toJson()
+          .keys
+          .toList()
+        ..sort();
+      expect(
+        keys.join(','),
+        'certificates,education,email,experience,fullName,github,headline,'
+        'languages,linkedin,phone,projects,repoEdits,selectedRepoNames,'
+        'skills,summary,website',
+      );
     });
   });
 }

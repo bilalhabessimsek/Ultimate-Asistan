@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -22,11 +23,14 @@ enum QueueSort { name, duration, date }
 /// Ekranlar yalnızca bu denetleyiciyi dinler; böylece sekme değiştirilse veya
 /// ekran kapansa bile çalma devam eder.
 class PlayerController extends ChangeNotifier {
-  PlayerController._();
+  PlayerController._() {
+    unawaited(_initAudioSession());
+  }
 
   static final PlayerController instance = PlayerController._();
 
-  final AudioPlayer _audio = AudioPlayer();
+  // Kesintileri sınıf yönetiyor; just_audio'nun kendi otomatik devamı niyet bayrağını bozar.
+  final AudioPlayer _audio = AudioPlayer(handleInterruptions: false);
   final MidiPlayer _midi = MidiPlayer();
   final FileIo _fileIo = FileIo();
   final MediaNotification _media = MediaNotification.instance;
@@ -34,6 +38,8 @@ class PlayerController extends ChangeNotifier {
   final List<SongInfo> _queue = [];
   int _index = -1;
   bool _isPlaying = false;
+  bool _playIntent = false;
+  bool _ducked = false;
   bool _shuffle = false;
   RepeatMode _repeat = RepeatMode.off;
   double _volume = 1.0;
@@ -57,6 +63,7 @@ class PlayerController extends ChangeNotifier {
   bool _initialized = false;
   bool _busy = false;
   bool _askedNotificationPermission = false;
+  bool _askedBatteryOptimization = false;
 
   // ------------------------------------------------------------------ getters
 
@@ -90,6 +97,41 @@ class PlayerController extends ChangeNotifier {
       _currentIsMidi ? _midiSessionId : _androidSessionId;
 
   // -------------------------------------------------------------------- init
+
+  /// just_audio ve MIDI aynı oturumu paylaşır; kesintileri tek noktada yönet.
+  Future<void> _initAudioSession() async {
+    try {
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+      session.interruptionEventStream.listen(_onAudioInterruption);
+      // handleInterruptions:false just_audio'nun kulaklık çıkarma
+      // duraklatmasını da kapattı; eski davranışı burada geri ver.
+      session.becomingNoisyEventStream.listen((_) => _onBecomingNoisy());
+    } catch (e) {
+      debugPrint('Ses oturumu yapılandırılamadı: $e');
+    }
+  }
+
+  void _onBecomingNoisy() {
+    _playIntent = false;
+    if (_isPlaying) togglePlayPause();
+  }
+
+  void _onAudioInterruption(AudioInterruptionEvent event) {
+    if (event.type == AudioInterruptionType.duck) {
+      // Kullanıcı ayarını (_volume) bozmadan kıs/geri al.
+      _ducked = event.begin;
+      _pushVolume();
+      return;
+    }
+    if (event.begin) {
+      // Kalıcı kayıp: kullanıcı elle devam etmeli.
+      if (_isPlaying) togglePlayPause();
+      _playIntent = false;
+      return;
+    }
+    if (_playIntent && !_isPlaying) togglePlayPause();
+  }
 
   void init() {
     if (_initialized) return;
@@ -178,6 +220,11 @@ class PlayerController extends ChangeNotifier {
       _askedNotificationPermission = true;
       _media.requestPermission();
     }
+    // Pil muafiyeti de ilk çalmada bir kez sorulur (spec kararı #7).
+    if (_isPlaying && !_askedBatteryOptimization) {
+      _askedBatteryOptimization = true;
+      _media.requestBatteryOptimization();
+    }
     final hasNext = _index + 1 < _queue.length || _repeat == RepeatMode.all;
     _media.update(
       title: song.title,
@@ -209,6 +256,7 @@ class PlayerController extends ChangeNotifier {
     final song = _queue[i];
     if (song.uri.isEmpty) return;
 
+    _playIntent = true;
     _index = i;
     _progress = Duration.zero;
     _total = Duration.zero;
@@ -222,10 +270,11 @@ class PlayerController extends ChangeNotifier {
         final ok = await _midi.play(song.uri);
         if (!ok) {
           _isPlaying = false;
+          _playIntent = false;
           notifyListeners();
           return;
         }
-        await _midi.setVolume(_volume);
+        await _midi.setVolume(_effectiveVolume);
         _midiSessionId = await _midi.audioSessionId();
         _isPlaying = true;
         _startMidiTicker();
@@ -234,7 +283,7 @@ class PlayerController extends ChangeNotifier {
         _stopMidiTicker();
         await _midi.stop();
         await _audio.setUrl(song.uri);
-        await _audio.setVolume(_volume);
+        await _audio.setVolume(_effectiveVolume);
         await _audio.play();
         _isPlaying = true;
         notifyListeners();
@@ -242,6 +291,7 @@ class PlayerController extends ChangeNotifier {
     } catch (e) {
       debugPrint('Şarkı çalınamadı: $e');
       _isPlaying = false;
+      _playIntent = false;
       notifyListeners();
     }
   }
@@ -257,10 +307,12 @@ class PlayerController extends ChangeNotifier {
       if (_isPlaying) {
         await _midi.pause();
         _isPlaying = false;
+        _playIntent = false;
         _stopMidiTicker();
       } else {
         await _midi.resume();
         _isPlaying = true;
+        _playIntent = true;
         _startMidiTicker();
       }
       notifyListeners();
@@ -269,12 +321,14 @@ class PlayerController extends ChangeNotifier {
 
     if (_audio.playing) {
       await _audio.pause();
+      _playIntent = false;
     } else {
       if (_audio.processingState == ProcessingState.completed) {
         await playAt(_index);
         return;
       }
       await _audio.play();
+      _playIntent = true;
     }
   }
 
@@ -345,11 +399,17 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> setVolume(double v) async {
     _volume = v.clamp(0.0, 1.0);
-    try {
-      await _audio.setVolume(_volume);
-    } catch (_) {}
-    if (_currentIsMidi) await _midi.setVolume(_volume);
+    await _pushVolume();
     notifyListeners();
+  }
+
+  double get _effectiveVolume => _ducked ? 0.0 : _volume;
+
+  Future<void> _pushVolume() async {
+    try {
+      await _audio.setVolume(_effectiveVolume);
+    } catch (_) {}
+    if (_currentIsMidi) await _midi.setVolume(_effectiveVolume);
   }
 
   Future<void> toggleMute() => setVolume(isMuted ? 1.0 : 0.0);
@@ -544,6 +604,28 @@ class PlayerController extends ChangeNotifier {
       _index = cur;
     }
     notifyListeners();
+  }
+
+  /// [i] indeksindeki şarkıyı kuyruğun başına taşır ve çalar.
+  /// Karışık açıkken görüntü sırası (_queue) ve saklanan özgün sıra
+  /// (_savedOrder) birlikte güncellenir. Geçersiz indeks veya boş uri ise
+  /// hiçbir şey yapmaz.
+  Future<void> promoteAndPlay(int i) async {
+    if (i < 0 || i >= _queue.length) return;
+    final song = _queue[i];
+    if (song.uri.isEmpty) return;
+
+    if (_shuffle) {
+      // Karışıkken _queue görüntü sırası, _savedOrder özgün sıradır; şarkıyı
+      // her ikisinden de çıkarıp başa ekle ki iki liste tutarlı kalsın.
+      _savedOrder?.remove(song);
+      _savedOrder?.insert(0, song);
+      _queue.remove(song);
+      _queue.insert(0, song);
+    } else {
+      reorder(i, 0);
+    }
+    await playAt(0);
   }
 
   /// Kuyruğu tamamen değiştirir ve [startAt]'ten çalmaya başlar.

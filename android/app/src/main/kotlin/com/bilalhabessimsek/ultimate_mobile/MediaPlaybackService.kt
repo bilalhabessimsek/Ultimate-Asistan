@@ -127,7 +127,7 @@ class MediaPlaybackService : Service() {
         }
         // Süreç öldükten sonra (kullanıcı uygulamayı temizledikten sonra)
         // servisin hayalet olarak yeniden başmasını istemeyiz.
-        return if (intent == null) START_NOT_STICKY else START_STICKY
+        return START_NOT_STICKY
     }
 
     /**
@@ -300,7 +300,6 @@ class MediaPlaybackService : Service() {
         val notification = builder.build()
         try {
             if (!isForeground) {
-                isForeground = true
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     startForeground(
                         NOTIFICATION_ID,
@@ -310,6 +309,7 @@ class MediaPlaybackService : Service() {
                 } else {
                     startForeground(NOTIFICATION_ID, notification)
                 }
+                isForeground = true
             } else {
                 val manager =
                     getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -317,6 +317,7 @@ class MediaPlaybackService : Service() {
             }
         } catch (e: Exception) {
             android.util.Log.e(TAG, "Bildirim gösterilemedi: ${e.message}")
+            stopSelf()
         }
     }
 

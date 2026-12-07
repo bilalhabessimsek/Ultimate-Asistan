@@ -197,6 +197,43 @@ CvThemeOption themeById(String? id) {
   return cvThemeOptions.first;
 }
 
+/// CV önizlemesinin görsel düzeni. İçerik kalıbından bağımsızdır.
+class CvLayoutOption {
+  final String id;
+  final String name;
+  final String subtitle;
+  final Color accent;
+
+  const CvLayoutOption({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+    required this.accent,
+  });
+}
+
+const List<CvLayoutOption> cvLayouts = [
+  CvLayoutOption(
+    id: 'klasik',
+    name: 'Klasik',
+    subtitle: 'Tek sütun · ATS',
+    accent: Color(0xFF38BDF8),
+  ),
+  CvLayoutOption(
+    id: 'ogrenci',
+    name: 'Öğrenci / Staj',
+    subtitle: 'Eğitim ve projeler öne çıkar',
+    accent: Color(0xFFF59E0B),
+  ),
+];
+
+CvLayoutOption layoutById(String? id) {
+  for (final layout in cvLayouts) {
+    if (layout.id == id) return layout;
+  }
+  return cvLayouts.first;
+}
+
 /// GitHub alanına yazılan kullanıcı adı veya bağlantıyı `github.com/kullanici`
 /// biçimine getirir. Boş değer boş kalır.
 String normalizeGithub(String value) {
@@ -252,6 +289,7 @@ class GithubRepo {
   final String language;
   final int stars;
   final bool archived;
+  final String htmlUrl;
 
   const GithubRepo({
     required this.name,
@@ -259,6 +297,7 @@ class GithubRepo {
     required this.language,
     required this.stars,
     required this.archived,
+    this.htmlUrl = '',
   });
 
   factory GithubRepo.fromJson(Map<String, dynamic> json) {
@@ -302,6 +341,12 @@ class GithubRepo {
       archived: json['archived'] == true ||
           json['is_archived'] == true ||
           json['isArchived'] == true,
+      htmlUrl: (json['html_url'] ??
+              json['htmlUrl'] ??
+              json['link'] ??
+              json['url'] ??
+              '')
+          .toString(),
     );
   }
 
@@ -311,6 +356,7 @@ class GithubRepo {
         'lang': language,
         'stars': stars,
         'archived': archived,
+        'htmlUrl': htmlUrl,
       };
 }
 
@@ -323,17 +369,107 @@ String formatRepoName(String name) {
       .join(' ');
 }
 
+/// Seçili bir repo için kullanıcı tarafından düzenlenen CV alanları.
+class RepoEdit {
+  final String? name;
+  final String? date;
+  final String? tech;
+  final String? description;
+  final String? link;
+
+  const RepoEdit({
+    this.name,
+    this.date,
+    this.tech,
+    this.description,
+    this.link,
+  });
+
+  static String? _value(dynamic value) => value?.toString();
+
+  factory RepoEdit.fromJson(Map<String, dynamic> json) => RepoEdit(
+        name: _value(json['name']),
+        date: _value(json['date']),
+        tech: _value(json['tech']),
+        description: _value(json['description']),
+        link: _value(json['link']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'date': date,
+        'tech': tech,
+        'description': description,
+        'link': link,
+      };
+}
+
+class ResolvedRepo {
+  final String name;
+  final String date;
+  final String tech;
+  final String description;
+  final String link;
+
+  const ResolvedRepo({
+    required this.name,
+    required this.date,
+    required this.tech,
+    required this.description,
+    required this.link,
+  });
+}
+
+String _cleanLink(String value) => value
+    .trim()
+    .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '')
+    .replaceFirst(RegExp(r'^www\.', caseSensitive: false), '')
+    .replaceFirst(RegExp(r'/+$'), '');
+
+/// null = eski davranış (tüm repo'lar), [] = hiçbiri.
+List<GithubRepo> effectiveRepos(CvProfile profile, List<GithubRepo> repos) {
+  final selected = profile.selectedRepoNames;
+  if (selected == null) return repos;
+  return repos.where((repo) => selected.contains(repo.name)).toList();
+}
+
+/// repoEdits anahtarı orijinal addır; repo nesnesinin adı değiştirilmez.
+ResolvedRepo resolveRepo(CvProfile profile, GithubRepo repo) {
+  final edit = profile.repoEdits[repo.name];
+  final editedName = edit?.name?.trim() ?? '';
+  final editedDate = edit?.date?.trim() ?? '';
+  final editedTech = edit?.tech?.trim() ?? '';
+  final editedDescription = edit?.description?.trim() ?? '';
+  final editedLink = edit?.link?.trim() ?? '';
+  return ResolvedRepo(
+    name: editedName.isNotEmpty ? editedName : formatRepoName(repo.name),
+    date: editedDate,
+    tech: editedTech.isNotEmpty ? editedTech : repo.language,
+    description: editedDescription.isNotEmpty
+        ? editedDescription
+        : repo.description.trim(),
+    link: _cleanLink(editedLink.isNotEmpty ? editedLink : repo.htmlUrl),
+  );
+}
+
+String repoProjectLine(ResolvedRepo repo) {
+  final head = [repo.date, repo.tech, repo.name]
+      .where((part) => part.isNotEmpty)
+      .join(' | ');
+  return '$head — ${repo.description}${repo.link.isNotEmpty ? ' (${repo.link})' : ''}';
+}
+
 /// GitHub depolarını CV projeleri metnine ekler. ATS ve panoya kopyalama
-/// çıktısında depo adı, teknoloji ve açıklaması birlikte yer alır.
+/// çıktısında seçili depoların düzenlenmiş alanları yer alır.
 CvProfile mergeReposIntoProjects(
   CvProfile profile,
   List<GithubRepo> repos,
 ) {
-  if (repos.isEmpty) return profile;
-  final repoText = repos
-      .map((repo) => '${formatRepoName(repo.name)} — ${repo.language}\n'
-          '${repo.description.trim()}')
-      .join('\n\n');
+  final selected = effectiveRepos(profile, repos);
+  if (selected.isEmpty) return profile;
+  final repoText = selected
+      .map((repo) => repoProjectLine(resolveRepo(profile, repo)))
+      .join('\n');
   return profile.copyWith(
     projects: [profile.projects.trim(), repoText]
         .where((part) => part.isNotEmpty)
@@ -346,6 +482,7 @@ class CvSnapshot {
   final CvProfile profile;
   final String templateId;
   final String themeId;
+  final String layoutId;
   final List<GithubRepo> repos;
   final DateTime savedAt;
 
@@ -360,6 +497,7 @@ class CvSnapshot {
     required this.repos,
     required this.savedAt,
     this.apiUrl = '',
+    this.layoutId = 'klasik',
   });
 
   factory CvSnapshot.fromJson(Map<String, dynamic> json) {
@@ -378,6 +516,7 @@ class CvSnapshot {
       profile: profile,
       templateId: (json['templateId'] ?? 'software').toString(),
       themeId: (json['themeId'] ?? 'grafit').toString(),
+      layoutId: (json['layoutId'] ?? 'klasik').toString(),
       repos: repos,
       savedAt: DateTime.tryParse((json['savedAt'] ?? '').toString()) ??
           DateTime.now(),
@@ -389,6 +528,7 @@ class CvSnapshot {
         'profile': profile.toJson(),
         'templateId': templateId,
         'themeId': themeId,
+        'layoutId': layoutId,
         'repos': repos.map((repo) => repo.toJson()).toList(),
         'savedAt': savedAt.toUtc().toIso8601String(),
         'apiUrl': apiUrl,
@@ -408,6 +548,7 @@ class CvHistoryEntry extends CvSnapshot {
     required super.themeId,
     required super.repos,
     required super.savedAt,
+    super.layoutId,
   });
 
   factory CvHistoryEntry.fromJson(Map<String, dynamic> json) {
@@ -418,6 +559,7 @@ class CvHistoryEntry extends CvSnapshot {
       profile: snapshot.profile,
       templateId: snapshot.templateId,
       themeId: snapshot.themeId,
+      layoutId: snapshot.layoutId,
       repos: snapshot.repos,
       savedAt: snapshot.savedAt,
     );
@@ -437,6 +579,8 @@ class CvHistoryEntry extends CvSnapshot {
         profile.github,
         profile.linkedin,
         profile.website,
+        profile.phone,
+        profile.email,
         profile.summary,
         profile.education,
         profile.skills,
@@ -444,10 +588,14 @@ class CvHistoryEntry extends CvSnapshot {
         profile.projects,
         profile.languages,
         profile.certificates,
+        '${profile.selectedRepoNames}',
+        '${profile.repoEdits}',
         templateId,
         themeId,
+        layoutId,
         repos
-            .map((repo) => '${repo.name}|${repo.language}|${repo.description}')
+            .map((repo) =>
+                '${repo.name}|${repo.language}|${repo.description}|${repo.htmlUrl}')
             .join(';'),
       ].join('\u0001');
 }
@@ -466,6 +614,12 @@ class CvProfile {
   final String projects;
   final String languages;
   final String certificates;
+  final String phone;
+  final String email;
+  final List<String>? selectedRepoNames;
+  final Map<String, RepoEdit> repoEdits;
+
+  static const Object _unset = Object();
 
   const CvProfile({
     required this.fullName,
@@ -480,27 +634,64 @@ class CvProfile {
     required this.projects,
     required this.languages,
     required this.certificates,
+    this.phone = '',
+    this.email = '',
+    this.selectedRepoNames,
+    this.repoEdits = const {},
   });
 
   /// İlk açılışta alanları anlamlı biçimde dolduran başlangıç profili.
   factory CvProfile.defaults(CvTemplate template) {
-    return CvProfile(
+    return const CvProfile(
       fullName: 'Bilal Habeş Şimşek',
-      headline: template.headline,
+      headline: 'Bilgisayar Mühendisliği Öğrencisi · Full-Stack Yazılım Geliştirici',
       github: 'github.com/bilalhabessimsek',
       linkedin: 'linkedin.com/in/bilalhabessimsek',
       website: '',
-      summary: template.summary,
-      education: 'Gazi Üniversitesi — Bilgisayar Mühendisliği',
-      skills: template.skills,
-      experience: template.experience,
-      projects: template.projects,
-      languages: 'Türkçe (Ana Dil), İngilizce (B2)',
+      phone: '0533 561 20 92',
+      email: 'bilalhabessimsek12@gmail.com',
+      summary:
+          'Gazi Üniversitesi Bilgisayar Mühendisliği öğrencisiyim; staj dışındaki derslerimi tamamladım, 2027’de mezun olmayı bekliyorum. C, Kotlin, TypeScript ve C# ile ölçeklenebilir uygulamalar geliştiriyorum; React, Node.js ve Supabase tabanlı projelerde uçtan uca geliştirme, REST API entegrasyonu ve performans iyileştirme deneyimim var. Temiz kod, test ve sürdürülebilir mimari odaklı çalışıyorum. Yazılım geliştirme stajı arıyorum.',
+      education: 'Gazi Üniversitesi · Bilgisayar Mühendisliği · Beklenen mezuniyet: 2027',
+      skills: 'Programlama: C, C#, TypeScript, Kotlin, Python, Dart, JavaScript, SQL\n'
+          'Web & Mobil: React, Node.js, Flutter, Tailwind CSS, REST API, Supabase\n'
+          'Platform & Veri: ASP.NET Core 8, SignalR, Entity Framework, MSSQL, MongoDB, Tauri, Rust, Git · xUnit, Selenium',
+      experience: 'Full-Stack Geliştirici · Serbest / Kişisel Projeler\n'
+          '2024 – Günümüz\n'
+          'ASP.NET Core MVC ve SignalR ile iki takip sistemi geliştirdim; canlı veri akışı, rol bazlı yetkilendirme ve PDF raporlama.\n'
+          'React/TypeScript masaüstü arayüzü ve Flutter mobil uygulama geliştirdim; Supabase ile kimlik doğrulama ve cihazlar arası senkronizasyon kurdum.\n'
+          'Selenium ve xUnit ile uçtan uca otomasyon testleri yazdım.',
+      projects: 'KritikHastaTakipAPI — May 2026\n'
+          'C# · ASP.NET Core 8 · SignalR · Entity Framework · MSSQL · Chart.js · jsPDF\n'
+          'Yoğun bakım (ICU/NICU) hastaları için gerçek zamanlı takip ve karar destek sistemi. Canlı veri akışı, otonom kriz alarmları, dinamik eşik yönetimi, hasta CRUD işlemleri ve kriz anı PDF raporlaması. (github.com/bilalhabessimsek/KritikHastaTakipAPI)\n\n'
+          'ULTIMATE — Geliştirici Asistanı & Medya İstasyonu — Ağu 2026\n'
+          'Tauri · Rust · React · TypeScript · Tailwind CSS\n'
+          'Akıllı müzik çalar, proje başlatıcı stüdyo, GitHub destekli ATS CV oluşturucu ve not defteri modüllerini tek masaüstü uygulamada birleştiren düşük kaynak tüketimli asistan. (github.com/bilalhabessimsek/ULTIMATE)\n\n'
+          'Ultimate Asistan (Mobil) — Kas 2026\n'
+          'Flutter · Dart · Kotlin · Supabase\n'
+          'Notlar, takvim, müzik çalar ve kariyer modüllerini tek uygulamada birleştiren cep asistanı. Bildirim ve paylaşım üzerinden hızlı not kaydı, çevrimdışı önbellek ve cihazlar arası senkronizasyon.\n\n'
+          'KHATS — Kurumsal Hafiza Takip Sistemi — Mar 2026\n'
+          'C# · ASP.NET Core 8 MVC · SignalR · Entity Framework · xUnit · Selenium\n'
+          'Kurumsal bilgi kaybını önlemek için proje ve görev yönetimi, WebSocket tabanlı canlı mesajlama, dinamik bildirimler ve personel performans metrikleri sunan platform.\n\n'
+          'CodeNameId3fier — Oca 2026\n'
+          'Dart\n'
+          'MP3 dosyalarını ücretsiz bir veri tabanına bağlanarak otomatik tanıyan; tarama sonrası hasarlı verileri onarabilen müzik kütüphanesi uygulaması.',
+      languages: 'Türkçe · Ana Dil · İngilizce · B2',
       certificates: '',
+      selectedRepoNames: null,
+      repoEdits: {},
     );
   }
 
   factory CvProfile.fromJson(Map<String, dynamic> json) {
+    final rawSelected = json['selectedRepoNames'];
+    final rawEdits = json['repoEdits'];
+    final edits = <String, RepoEdit>{};
+    if (rawEdits is Map) {
+      rawEdits.forEach((key, value) {
+        if (value is Map) edits[key.toString()] = RepoEdit.fromJson(Map<String, dynamic>.from(value));
+      });
+    }
     return CvProfile(
       fullName: (json['fullName'] ?? '').toString(),
       headline: (json['headline'] ?? '').toString(),
@@ -514,6 +705,12 @@ class CvProfile {
       projects: (json['projects'] ?? '').toString(),
       languages: (json['languages'] ?? '').toString(),
       certificates: (json['certificates'] ?? '').toString(),
+      phone: (json['phone'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
+      selectedRepoNames: rawSelected is List
+          ? rawSelected.map((item) => item.toString()).toList()
+          : null,
+      repoEdits: edits,
     );
   }
 
@@ -530,6 +727,10 @@ class CvProfile {
         'projects': projects,
         'languages': languages,
         'certificates': certificates,
+        'phone': phone,
+        'email': email,
+        'selectedRepoNames': selectedRepoNames,
+        'repoEdits': repoEdits.map((key, value) => MapEntry(key, value.toJson())),
       };
 
   CvProfile copyWith({
@@ -545,6 +746,10 @@ class CvProfile {
     String? projects,
     String? languages,
     String? certificates,
+    String? phone,
+    String? email,
+    Object? selectedRepoNames = _unset,
+    Map<String, RepoEdit>? repoEdits,
   }) {
     return CvProfile(
       fullName: fullName ?? this.fullName,
@@ -559,6 +764,12 @@ class CvProfile {
       projects: projects ?? this.projects,
       languages: languages ?? this.languages,
       certificates: certificates ?? this.certificates,
+      phone: phone ?? this.phone,
+      email: email ?? this.email,
+      selectedRepoNames: identical(selectedRepoNames, _unset)
+          ? this.selectedRepoNames
+          : selectedRepoNames as List<String>?,
+      repoEdits: repoEdits ?? this.repoEdits,
     );
   }
 }
@@ -769,7 +980,13 @@ String buildCvPlainText(
   CvProfile profile, {
   List<GithubRepo> repos = const [],
 }) {
-  final contact = [profile.github, profile.linkedin, profile.website]
+  final contact = [
+    profile.phone,
+    profile.email,
+    profile.github,
+    profile.linkedin,
+    profile.website,
+  ]
       .map((item) => item.trim())
       .where((item) => item.isNotEmpty)
       .join(' | ');
@@ -791,14 +1008,13 @@ String buildCvPlainText(
   addSection('YETENEKLER', profile.skills);
   addSection('DENEYİM', profile.experience);
   addSection('PROJELER', profile.projects);
-  if (repos.isNotEmpty) {
+  final selected = effectiveRepos(profile, repos);
+  if (selected.isNotEmpty) {
     addSection(
       'GITHUB PROJELERİ',
-      repos
-          .map((repo) => '${formatRepoName(repo.name)} — ${repo.language}'
-              '${repo.stars > 0 ? ' · ${repo.stars} yıldız' : ''}\n'
-              '${repo.description.trim()}')
-          .join('\n\n'),
+      selected
+          .map((repo) => repoProjectLine(resolveRepo(profile, repo)))
+          .join('\n'),
     );
   }
   addSection('DİLLER', profile.languages);

@@ -204,6 +204,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
       },
     );
     custom.dispose();
+    if (!mounted) return;
     if (chosen == null) return;
     _contentController.applyFontSizeToLines(chosen);
   }

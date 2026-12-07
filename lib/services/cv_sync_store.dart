@@ -1,10 +1,27 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../utils/cv_templates.dart';
+import '../utils/github_api.dart';
 import '../utils/settings_store.dart';
+
+/// Yerel kayıt daha yeniyse (veya uzak damgasızsa) yerel kazanır.
+bool preferLocalCvBySavedAt(DateTime? localSaved, DateTime? cloudSaved) =>
+    localSaved != null &&
+    (cloudSaved == null || localSaved.isAfter(cloudSaved));
+
+/// Profili alan alan birleştirmez: boş bir alan bilinçli silme olabilir.
+CvProfile chooseCvProfileBySavedAt(
+  CvProfile local,
+  CvProfile cloud,
+  DateTime? localSaved,
+  DateTime? cloudSaved,
+) =>
+    preferLocalCvBySavedAt(localSaved, cloudSaved) ? local : cloud;
 
 /// CV'nin cihazlar arası senkron deposu.
 ///
@@ -19,6 +36,7 @@ class CvSyncStore {
   static const String profileKey = 'career_cv_profile';
   static const String templateKey = 'career_cv_template';
   static const String themeKey = 'career_cv_theme';
+  static const String layoutKey = 'career_cv_layout';
   static const String updatedAtKey = 'career_cv_updated_at';
   static const String reposKey = 'career_github_repos';
   static const String githubApiUrlKey = 'career_github_api_url';
@@ -29,14 +47,76 @@ class CvSyncStore {
   static const String _historyTombstonePrefix = 'career_cv_history_deleted_';
   static const String _localHistoryKey = 'career_cv_history_local';
   static const String _localTombstoneKey = 'career_cv_history_deleted_local';
+  // Yalnızca cihazda tutulur; career_* senkron anahtarlarının hiçbirine girmez.
+  static const String _apiSecretClearedKey =
+      'career_github_api_secret_cleared';
   static const int _maxLocalHistory = 80;
 
   final SettingsStore _settings = SettingsStore();
+
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
+
+  /// Sır, giriş yapan kullanıcıya göre ayrılır; giriş yoksa cihaz yerelidir.
+  String _apiSecretKey() {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    return userId == null
+        ? 'local:career_github_api_secret'
+        : 'user:$userId:career_github_api_secret';
+  }
+
+  Future<void> _writeApiSecret(String secret) async {
+    if (secret.isEmpty) return;
+    try {
+      await _secureStorage.write(key: _apiSecretKey(), value: secret);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_apiSecretClearedKey);
+    } catch (err) {
+      debugPrint('API sırrı güvenli depoya yazılamadı: $err');
+    }
+  }
+
+  /// Açık kullanıcı aksiyonuyla sırrı kaldırır; buluttan geri yazılmasını
+  /// engelleyen işareti yalnızca bu cihaza yazar.
+  Future<void> clearApiSecret() async {
+    try {
+      await _secureStorage.delete(key: _apiSecretKey());
+    } catch (err) {
+      debugPrint('API sırrı güvenli depodan silinemedi: $err');
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_apiSecretClearedKey, true);
+    } catch (err) {
+      debugPrint('API sır iptali yerelle kaydedilemedi: $err');
+    }
+  }
+
+  Future<bool> _isApiSecretCleared() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_apiSecretClearedKey) ?? false;
+    } catch (err) {
+      debugPrint('API sır iptali okunamadı: $err');
+      // Şüphe durumunda buluttaki eski sırrı geri yazma.
+      return true;
+    }
+  }
+
+  /// Proxy sırrını yalnızca istek anında bellekte kullanmak için okur.
+  Future<String> readApiSecret() async {
+    try {
+      return await _secureStorage.read(key: _apiSecretKey()) ?? '';
+    } catch (err) {
+      debugPrint('API sırrı güvenli depodan okunamadı: $err');
+      return '';
+    }
+  }
 
   static const List<String> _currentKeys = [
     profileKey,
     templateKey,
     themeKey,
+    layoutKey,
     updatedAtKey,
     reposKey,
     githubApiUrlKey,
@@ -116,17 +196,12 @@ class CvSyncStore {
 
     final preferLocal = cloudProfile == null ||
         (localProfile != null &&
-            localSaved != null &&
-            (cloudSaved == null || localSaved.isAfter(cloudSaved)));
+            preferLocalCvBySavedAt(localSaved, cloudSaved));
 
-    CvProfile chosen;
-    if (localProfile != null && cloudProfile != null) {
-      chosen = preferLocal
-          ? _mergeProfiles(localProfile, cloudProfile)
-          : _mergeProfiles(cloudProfile, localProfile);
-    } else {
-      chosen = (localProfile ?? cloudProfile)!;
-    }
+    final chosen = localProfile != null && cloudProfile != null
+        ? chooseCvProfileBySavedAt(
+            localProfile, cloudProfile, localSaved, cloudSaved)
+        : (localProfile ?? cloudProfile)!;
 
     String chooseText(String localValue, String cloudValue) {
       if (preferLocal) {
@@ -140,10 +215,22 @@ class CvSyncStore {
       local[themeKey] ?? '',
       remote[themeKey] ?? '',
     );
-    final apiUrl = chooseText(
+    final layoutId = chooseText(
+      local[layoutKey] ?? '',
+      remote[layoutKey] ?? '',
+    );
+    // Eski sürümler URL'ye gizli bilgi gömmüş olabilir: güvenli depoya taşı,
+    // anlık görüntüye yalnızca temiz adresi geçir.
+    final storedApi = splitApiSecret(chooseText(
       local[githubApiUrlKey] ?? '',
       remote[githubApiUrlKey] ?? '',
-    );
+    ));
+    if (storedApi.secret.isNotEmpty &&
+        (await readApiSecret()).isEmpty &&
+        !(await _isApiSecretCleared())) {
+      await _writeApiSecret(storedApi.secret);
+    }
+    final apiUrl = storedApi.cleanUrl;
     final localRepos = _decodeRepos(local[reposKey]);
     final cloudRepos = _decodeRepos(remote[reposKey]);
     final hasLocalRepos = (local[reposKey] ?? '').trim().isNotEmpty;
@@ -161,6 +248,7 @@ class CvSyncStore {
       profile: chosen,
       templateId: templateId.isEmpty ? 'software' : templateId,
       themeId: themeId.isEmpty ? 'grafit' : themeId,
+      layoutId: layoutId.isEmpty ? 'klasik' : layoutId,
       repos: repos,
       savedAt: savedAt,
       apiUrl: apiUrl,
@@ -171,14 +259,17 @@ class CvSyncStore {
 
   /// Geçerli CV'yi hem cihaza hem Supabase'e yazar.
   Future<bool> saveCurrent(CvSnapshot snapshot) async {
+    final api = splitApiSecret(snapshot.apiUrl);
+    await _writeApiSecret(api.secret);
     final values = <String, String>{
       profileKey: jsonEncode(snapshot.profile.toJson()),
       templateKey: snapshot.templateId,
       themeKey: snapshot.themeId,
+      layoutKey: snapshot.layoutId,
       updatedAtKey: snapshot.savedAt.toUtc().toIso8601String(),
       reposKey:
           jsonEncode(snapshot.repos.map((repo) => repo.toJson()).toList()),
-      githubApiUrlKey: snapshot.apiUrl.trim(),
+      githubApiUrlKey: api.cleanUrl.trim(),
       legacyGithubKey: snapshot.profile.github,
       legacyLinkedinKey: snapshot.profile.linkedin,
     };
@@ -225,6 +316,7 @@ class CvSyncStore {
           profile: entry.profile,
           templateId: entry.templateId,
           themeId: entry.themeId,
+          layoutId: entry.layoutId,
           repos: entry.repos,
           savedAt: entry.savedAt,
         );
@@ -355,10 +447,11 @@ class CvSyncStore {
       profileKey: jsonEncode(snapshot.profile.toJson()),
       templateKey: snapshot.templateId,
       themeKey: snapshot.themeId,
+      layoutKey: snapshot.layoutId,
       updatedAtKey: snapshot.savedAt.toUtc().toIso8601String(),
       reposKey:
           jsonEncode(snapshot.repos.map((repo) => repo.toJson()).toList()),
-      githubApiUrlKey: snapshot.apiUrl.trim(),
+      githubApiUrlKey: splitApiSecret(snapshot.apiUrl).cleanUrl.trim(),
       legacyGithubKey: snapshot.profile.github,
       legacyLinkedinKey: snapshot.profile.linkedin,
     });
@@ -482,25 +575,6 @@ class CvSyncStore {
     if (value is String) return value;
     if (value is Map || value is List) return jsonEncode(value);
     return value.toString();
-  }
-
-  CvProfile _mergeProfiles(CvProfile primary, CvProfile fallback) {
-    String pick(String first, String second) =>
-        first.trim().isNotEmpty ? first : second;
-    return CvProfile(
-      fullName: pick(primary.fullName, fallback.fullName),
-      headline: pick(primary.headline, fallback.headline),
-      github: pick(primary.github, fallback.github),
-      linkedin: pick(primary.linkedin, fallback.linkedin),
-      website: pick(primary.website, fallback.website),
-      summary: pick(primary.summary, fallback.summary),
-      education: pick(primary.education, fallback.education),
-      skills: pick(primary.skills, fallback.skills),
-      experience: pick(primary.experience, fallback.experience),
-      projects: pick(primary.projects, fallback.projects),
-      languages: pick(primary.languages, fallback.languages),
-      certificates: pick(primary.certificates, fallback.certificates),
-    );
   }
 
   int _historySort(CvHistoryEntry a, CvHistoryEntry b) =>

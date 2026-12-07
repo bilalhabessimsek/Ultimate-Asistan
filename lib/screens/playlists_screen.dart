@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/device_playlist_import.dart';
 import '../services/file_io.dart';
 import '../services/local_music.dart';
 import '../services/music_library.dart';
@@ -97,20 +98,24 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
       return;
     }
     setState(() => _exporting = true);
-    final buffer = StringBuffer()
-      ..writeln('# Ultimate Asistan - Müzik Arşivi')
-      ..writeln('# ${songs.length} şarkı');
-    for (final s in songs) {
-      buffer.writeln(s.title);
+    try {
+      final buffer = StringBuffer()
+        ..writeln('# Ultimate Asistan - Müzik Arşivi')
+        ..writeln('# ${songs.length} şarkı');
+      for (final s in songs) {
+        buffer.writeln(s.title);
+      }
+      final saved = await _fileIo.saveTextFile(
+        name: 'arsiv_sarkilar.txt',
+        content: buffer.toString(),
+        mime: 'text/plain',
+      );
+      if (!mounted) return;
+      _snack(saved == null ? 'Kaydetme iptal edildi.' : 'Kaydedildi: $saved');
+    } finally {
+      _exporting = false;
+      if (mounted) setState(() {});
     }
-    final saved = await _fileIo.saveTextFile(
-      name: 'arsiv_sarkilar.txt',
-      content: buffer.toString(),
-      mime: 'text/plain',
-    );
-    if (!mounted) return;
-    setState(() => _exporting = false);
-    _snack(saved == null ? 'Kaydetme iptal edildi.' : 'Kaydedildi: $saved');
   }
 
   // ------------------------------------------------------------------ git
@@ -660,6 +665,24 @@ class _DevicePlaylistSheet extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () => _saveToList(context, songs),
+                          icon: const Icon(Icons.save, size: 18),
+                          label: const Text('Listelerime Kaydet'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: Colors.black,
+                            padding:
+                                const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       Expanded(
                         child: ListView.builder(
                           controller: scrollController,
@@ -724,5 +747,36 @@ class _DevicePlaylistSheet extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _saveToList(BuildContext context, List<SongInfo> songs) async {
+    final store = PlaylistStore.instance;
+    final result = await importDevicePlaylist(
+      songs: songs,
+      // En-dash: masaüstü listeleriyle aynı adlandırma.
+      name: 'Cihaz – ${playlist.name}',
+      trackIdOf: MusicLibrary.instance.trackIdOf,
+      canCreate: store.canCreate,
+      create: store.create,
+      addAll: store.addAll,
+    );
+    final message = switch (result.status) {
+      DeviceImportStatus.noMatch => 'Eşleşen şarkı bulunamadı',
+      DeviceImportStatus.nameExists => 'Bu liste zaten var',
+      DeviceImportStatus.saved =>
+        '${result.savedCount} şarkı kaydedildi (${result.unmatchedCount} eşleşmedi)',
+    };
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: const Color(0xFF1F1F24),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    if (result.status == DeviceImportStatus.saved) Navigator.pop(context);
   }
 }

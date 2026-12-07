@@ -33,6 +33,8 @@ class _CareerScreenState extends State<CareerScreen> {
   final _githubApiController = TextEditingController();
   final _linkedinController = TextEditingController();
   final _websiteController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _emailController = TextEditingController();
   final _summaryController = TextEditingController();
   final _educationController = TextEditingController();
   final _skillsController = TextEditingController();
@@ -47,8 +49,11 @@ class _CareerScreenState extends State<CareerScreen> {
   bool _suppressAutoSave = false;
   String _templateId = 'software';
   String _themeId = 'grafit';
+  String _layoutId = 'klasik';
 
   List<GithubRepo> _repos = [];
+  List<String>? _selectedRepoNames;
+  Map<String, RepoEdit> _repoEdits = {};
   bool _githubLoading = false;
   String _githubError = '';
   List<CvHistoryEntry> _history = [];
@@ -57,6 +62,7 @@ class _CareerScreenState extends State<CareerScreen> {
 
   CvTemplate get _template => templateById(_templateId);
   CvThemeOption get _theme => themeById(_themeId);
+  CvLayoutOption get _layout => layoutById(_layoutId);
 
   List<TextEditingController> get _controllers => [
         _fullNameController,
@@ -65,6 +71,8 @@ class _CareerScreenState extends State<CareerScreen> {
         _githubApiController,
         _linkedinController,
         _websiteController,
+        _phoneController,
+        _emailController,
         _summaryController,
         _educationController,
         _skillsController,
@@ -104,17 +112,23 @@ class _CareerScreenState extends State<CareerScreen> {
 
     final template = templateById(snapshot?.templateId ?? _templateId);
     final theme = themeById(snapshot?.themeId ?? _themeId);
+    final layout = layoutById(snapshot?.layoutId ?? _layoutId);
     final profile = snapshot?.profile ?? CvProfile.defaults(template);
 
     setState(() {
       _templateId = template.id;
       _themeId = theme.id;
+      _layoutId = layout.id;
       _fullNameController.text = profile.fullName;
       _headlineController.text = profile.headline;
       _githubController.text = githubUsername(profile.github);
       _githubApiController.text = snapshot?.apiUrl ?? '';
       _linkedinController.text = linkedinUsername(profile.linkedin);
       _websiteController.text = profile.website;
+      _phoneController.text = profile.phone;
+      _emailController.text = profile.email;
+      _selectedRepoNames = profile.selectedRepoNames;
+      _repoEdits = profile.repoEdits;
       _summaryController.text = profile.summary;
       _educationController.text = profile.education;
       _skillsController.text = profile.skills;
@@ -146,6 +160,10 @@ class _CareerScreenState extends State<CareerScreen> {
       github: normalizeGithub(_githubController.text.trim()),
       linkedin: normalizeLinkedin(_linkedinController.text.trim()),
       website: _websiteController.text.trim(),
+      phone: _phoneController.text.trim(),
+      email: _emailController.text.trim(),
+      selectedRepoNames: _selectedRepoNames,
+      repoEdits: _repoEdits,
       summary: _summaryController.text.trim(),
       education: _educationController.text.trim(),
       skills: _skillsController.text.trim(),
@@ -165,6 +183,7 @@ class _CareerScreenState extends State<CareerScreen> {
       profile: _currentProfile(),
       templateId: _templateId,
       themeId: _themeId,
+      layoutId: _layoutId,
       repos: List<GithubRepo>.unmodifiable(_repos),
       savedAt: savedAt ?? DateTime.now(),
       apiUrl: _githubApiController.text.trim(),
@@ -196,6 +215,15 @@ class _CareerScreenState extends State<CareerScreen> {
     final ok = await _syncStore.saveCurrent(_snapshot());
 
     if (!mounted) return false;
+    // Sır yalnızca güvenli depoda kalsın; alan temiz adresi göstersin.
+    final typedApi = _githubApiController.text;
+    final cleanApi = splitApiSecret(typedApi).cleanUrl;
+    if (cleanApi != typedApi) {
+      final previous = _suppressAutoSave;
+      _suppressAutoSave = true;
+      _githubApiController.text = cleanApi;
+      _suppressAutoSave = previous;
+    }
     setState(() => _isSaving = false);
 
     if (!silent) {
@@ -248,6 +276,20 @@ class _CareerScreenState extends State<CareerScreen> {
                 ),
         ),
       );
+  }
+
+  Future<void> _clearApiSecret() async {
+    await _syncStore.clearApiSecret();
+    if (!mounted) return;
+    // Alanda hâlâ duran sır da temizlensin; bir sonraki istek onu kullanmaz.
+    final clean = splitApiSecret(_githubApiController.text).cleanUrl;
+    if (clean != _githubApiController.text) {
+      final previous = _suppressAutoSave;
+      _suppressAutoSave = true;
+      _githubApiController.text = clean;
+      _suppressAutoSave = previous;
+    }
+    _showSnack('API sırrı bu cihazdan silindi.');
   }
 
   void _applyTemplate(CvTemplate template) {
@@ -541,6 +583,10 @@ class _CareerScreenState extends State<CareerScreen> {
             ],
           ),
           const SizedBox(height: 12),
+          Row(
+            children: [...cvLayouts.map(_layoutOption)],
+          ),
+          const SizedBox(height: 12),
           const Text(
             'Kalıplar örnektir; deneyim, proje ve rakamları kendine göre güncelle.',
             style: TextStyle(
@@ -576,6 +622,60 @@ class _CareerScreenState extends State<CareerScreen> {
         child: selected
             ? const Icon(Icons.check, size: 15, color: Colors.black)
             : null,
+      ),
+    );
+  }
+
+  Widget _layoutOption(CvLayoutOption layout) {
+    final selected = layout.id == _layout.id;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          setState(() => _layoutId = layout.id);
+          _scheduleAutoSave();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          margin: EdgeInsets.only(
+            left: layout.id == cvLayouts.first.id ? 0 : 8,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? layout.accent.withValues(alpha: 0.12)
+                : const Color(0xFF0D1117),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? layout.accent : Colors.white12,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                layout.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected ? Colors.white : Colors.white70,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                layout.subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.grey,
+                  fontSize: 9.5,
+                  height: 1.2,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -620,6 +720,18 @@ class _CareerScreenState extends State<CareerScreen> {
             controller: _websiteController,
             icon: Icons.language,
             hint: 'ornek.com',
+          ),
+          _cvField(
+            label: 'Telefon',
+            controller: _phoneController,
+            icon: Icons.phone_outlined,
+            hint: '0533 000 00 00',
+          ),
+          _cvField(
+            label: 'E-posta',
+            controller: _emailController,
+            icon: Icons.alternate_email,
+            hint: 'ornek@eposta.com',
           ),
         ],
       ),
@@ -694,6 +806,19 @@ class _CareerScreenState extends State<CareerScreen> {
             hint:
                 'Boş = api.github.com · Örn: https://proxy.../repos?username={username}',
             maxLines: 2,
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _clearApiSecret,
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFF87171),
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 28),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('Sırrı temizle', style: TextStyle(fontSize: 11)),
+            ),
           ),
           const Padding(
             padding: EdgeInsets.only(bottom: 12),
@@ -777,6 +902,31 @@ class _CareerScreenState extends State<CareerScreen> {
           ],
           if (_repos.isNotEmpty) ...[
             const SizedBox(height: 14),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'CV\'ye girecek projeleri seç.',
+                    style: TextStyle(color: Colors.grey, fontSize: 10),
+                  ),
+                ),
+                if (_selectedRepoNames != null)
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _selectedRepoNames = null);
+                      _scheduleAutoSave();
+                    },
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 24),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text('Tümü',
+                        style: TextStyle(color: accent, fontSize: 11)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
             for (final repo in visibleRepos) ...[
               _repoRow(repo),
               const SizedBox(height: 7),
@@ -792,6 +942,104 @@ class _CareerScreenState extends State<CareerScreen> {
     );
   }
 
+  bool _repoSelected(GithubRepo repo) =>
+      _selectedRepoNames == null || _selectedRepoNames!.contains(repo.name);
+
+  void _toggleRepo(GithubRepo repo) {
+    setState(() {
+      final current = _selectedRepoNames ?? _repos.map((r) => r.name).toList();
+      _selectedRepoNames = current.contains(repo.name)
+          ? current.where((n) => n != repo.name).toList()
+          : [...current, repo.name];
+    });
+    _scheduleAutoSave();
+  }
+
+  Future<void> _openCvRepoEdit(GithubRepo repo) async {
+    final edit = _repoEdits[repo.name];
+    final name = TextEditingController(
+        text: edit?.name ?? formatRepoName(repo.name));
+    final date = TextEditingController(text: edit?.date ?? '');
+    final tech = TextEditingController(text: edit?.tech ?? repo.language);
+    final description =
+        TextEditingController(text: edit?.description ?? repo.description);
+    final link = TextEditingController(text: edit?.link ?? repo.htmlUrl);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF161B22),
+        title: const Text('CV projesini düzenle',
+            style: TextStyle(color: Colors.white, fontSize: 16)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _editField('Proje adı', name),
+              _editField('Tarih', date),
+              _editField('Teknoloji', tech),
+              _editField('Açıklama', description),
+              _editField('Link', link),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('İptal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Kaydet'),
+          ),
+        ],
+      ),
+    );
+    if (saved != true) {
+      name.dispose();
+      date.dispose();
+      tech.dispose();
+      description.dispose();
+      link.dispose();
+      return;
+    }
+    setState(() {
+      _repoEdits = {
+        ..._repoEdits,
+        repo.name: RepoEdit(
+          name: name.text.trim(),
+          date: date.text.trim(),
+          tech: tech.text.trim(),
+          description: description.text.trim(),
+          link: link.text.trim(),
+        ),
+      };
+    });
+    name.dispose();
+    date.dispose();
+    tech.dispose();
+    description.dispose();
+    link.dispose();
+    _scheduleAutoSave();
+  }
+
+  Widget _editField(String label, TextEditingController controller) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TextField(
+        controller: controller,
+        style: const TextStyle(color: Colors.white, fontSize: 13),
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: const TextStyle(color: Colors.grey, fontSize: 11),
+          enabledBorder: const UnderlineInputBorder(
+              borderSide: BorderSide(color: Colors.white24)),
+          focusedBorder: UnderlineInputBorder(
+              borderSide: BorderSide(color: _theme.accent)),
+        ),
+      ),
+    );
+  }
+
   Widget _repoRow(GithubRepo repo) {
     return Container(
       padding: const EdgeInsets.all(10),
@@ -803,6 +1051,13 @@ class _CareerScreenState extends State<CareerScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Checkbox(
+            value: _repoSelected(repo),
+            onChanged: (_) => _toggleRepo(repo),
+            activeColor: _theme.accent,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          const SizedBox(width: 4),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -829,6 +1084,17 @@ class _CareerScreenState extends State<CareerScreen> {
                     fontSize: 10.5,
                     height: 1.3,
                   ),
+                ),
+                TextButton(
+                  onPressed: () => _openCvRepoEdit(repo),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.greenAccent,
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 24),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('CV Düzenle',
+                      style: TextStyle(fontSize: 10.5)),
                 ),
               ],
             ),
@@ -976,7 +1242,8 @@ class _CareerScreenState extends State<CareerScreen> {
 
   Future<void> _fetchGithubRepos() async {
     final username = githubUsername(_githubController.text);
-    final apiInput = _githubApiController.text.trim();
+    final typedApi = splitApiSecret(_githubApiController.text.trim());
+    final apiInput = typedApi.cleanUrl;
     if (username.isEmpty && apiInput.isEmpty) {
       setState(() => _githubError =
           'GitHub kullanıcı adını ya da kendi API adresini yaz.');
@@ -993,7 +1260,13 @@ class _CareerScreenState extends State<CareerScreen> {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
     try {
-      final uri = buildGithubReposUri(apiUrl: apiInput, username: username);
+      // Sır yalnızca bu istek için bellekte adrese eklenir; hiçbir yere yazılmaz.
+      final secret = typedApi.secret.isNotEmpty
+          ? typedApi.secret
+          : await _syncStore.readApiSecret();
+      final requestApi =
+          apiInput.isEmpty ? apiInput : attachApiSecret(apiInput, secret);
+      final uri = buildGithubReposUri(apiUrl: requestApi, username: username);
       final request = await client.getUrl(uri);
       request.headers.set(HttpHeaders.userAgentHeader, 'Ultimate-Mobile');
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
@@ -1008,7 +1281,7 @@ class _CareerScreenState extends State<CareerScreen> {
           decoded = null;
         }
       }
-      final apiDetail = githubApiErrorMessage(decoded);
+      final apiDetail = sanitizeApiErrorText(githubApiErrorMessage(decoded));
 
       if (response.statusCode == 404) {
         throw FormatException(
@@ -1089,6 +1362,12 @@ class _CareerScreenState extends State<CareerScreen> {
               archived: item['archived'] == true ||
                   item['is_archived'] == true ||
                   item['isArchived'] == true,
+              htmlUrl: (item['html_url'] ??
+                      item['htmlUrl'] ??
+                      item['link'] ??
+                      item['url'] ??
+                      '')
+                  .toString(),
             );
           })
           .where((repo) => repo.name.trim().isNotEmpty)
@@ -1111,7 +1390,7 @@ class _CareerScreenState extends State<CareerScreen> {
       if (!mounted) return;
       setState(() {
         _githubLoading = false;
-        _githubError = err.message;
+        _githubError = sanitizeApiErrorText(err.message);
       });
     } on SocketException {
       if (!mounted) return;
@@ -1124,7 +1403,8 @@ class _CareerScreenState extends State<CareerScreen> {
       if (!mounted) return;
       setState(() {
         _githubLoading = false;
-        _githubError = 'GitHub projeleri çekilemedi: $err';
+        _githubError =
+            'GitHub projeleri çekilemedi: ${sanitizeApiErrorText(err.toString())}';
       });
     } finally {
       client.close(force: true);
@@ -1139,6 +1419,7 @@ class _CareerScreenState extends State<CareerScreen> {
       profile: _currentProfile(),
       templateId: _templateId,
       themeId: _themeId,
+      layoutId: _layoutId,
       repos: List<GithubRepo>.unmodifiable(_repos),
       savedAt: now,
     );
@@ -1424,15 +1705,19 @@ class _CareerScreenState extends State<CareerScreen> {
   Future<void> _restoreHistory(CvHistoryEntry entry) async {
     final template = templateById(entry.templateId);
     final theme = themeById(entry.themeId);
+    final layout = layoutById(entry.layoutId);
     _suppressAutoSave = true;
     setState(() {
       _templateId = template.id;
       _themeId = theme.id;
+      _layoutId = layout.id;
       _fullNameController.text = entry.profile.fullName;
       _headlineController.text = entry.profile.headline;
       _githubController.text = githubUsername(entry.profile.github);
       _linkedinController.text = linkedinUsername(entry.profile.linkedin);
       _websiteController.text = entry.profile.website;
+      _phoneController.text = entry.profile.phone;
+      _emailController.text = entry.profile.email;
       _summaryController.text = entry.profile.summary;
       _educationController.text = entry.profile.education;
       _skillsController.text = entry.profile.skills;
@@ -1441,6 +1726,8 @@ class _CareerScreenState extends State<CareerScreen> {
       _languagesController.text = entry.profile.languages;
       _certificatesController.text = entry.profile.certificates;
       _repos = List<GithubRepo>.from(entry.repos);
+      _selectedRepoNames = entry.profile.selectedRepoNames;
+      _repoEdits = entry.profile.repoEdits;
     });
     _suppressAutoSave = false;
     _showSnack('${entry.title} CV\'ye yüklendi.');
@@ -1871,8 +2158,15 @@ class _CareerScreenState extends State<CareerScreen> {
   }
 
   Widget _buildPreviewCard(CvProfile profile) {
+    if (_layoutId == 'ogrenci') return _buildStudentPreviewCard(profile);
     final accent = _theme.accent;
-    final contact = [profile.github, profile.linkedin, profile.website]
+    final contact = [
+      profile.phone,
+      profile.email,
+      profile.github,
+      profile.linkedin,
+      profile.website,
+    ]
         .map((item) => item.trim())
         .where((item) => item.isNotEmpty)
         .join('  ·  ');
@@ -1889,14 +2183,13 @@ class _CareerScreenState extends State<CareerScreen> {
     addSection('YETENEKLER', profile.skills);
     addSection('DENEYİM', profile.experience);
     addSection('PROJELER', profile.projects);
-    if (_repos.isNotEmpty) {
+    final selectedRepos = effectiveRepos(profile, _repos);
+    if (selectedRepos.isNotEmpty) {
       addSection(
         'GITHUB PROJELERİ',
-        _repos
-            .map((repo) => '${formatRepoName(repo.name)} — ${repo.language}'
-                '${repo.stars > 0 ? ' · ★ ${repo.stars}' : ''}\n'
-                '${repo.description.trim()}')
-            .join('\n\n'),
+        selectedRepos
+            .map((repo) => repoProjectLine(resolveRepo(profile, repo)))
+            .join('\n'),
       );
     }
     addSection('DİLLER', profile.languages);
@@ -1965,6 +2258,221 @@ class _CareerScreenState extends State<CareerScreen> {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: sections.isEmpty
+                  ? const [
+                      Text(
+                        'CV alanları doldukça önizleme burada görünür.',
+                        style: TextStyle(color: Colors.grey, fontSize: 12),
+                      ),
+                    ]
+                  : sections,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStudentPreviewCard(CvProfile profile) {
+    final accent = _theme.accent;
+    final contact = [
+      profile.phone,
+      profile.email,
+      profile.github,
+      profile.linkedin,
+      profile.website,
+    ]
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .join('  ·  ');
+    final skillChips = profile.skills
+        .split(RegExp(r'[,;\n·]'))
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .toList();
+
+    final sections = <Widget>[];
+    void addSection(String title, String body) {
+      if (body.trim().isNotEmpty) {
+        sections.add(_previewSection(title, body));
+      }
+    }
+
+    addSection('PROJELER', profile.projects);
+    addSection('DENEYİM', profile.experience);
+    final selectedRepos = effectiveRepos(profile, _repos);
+    if (selectedRepos.isNotEmpty) {
+      addSection(
+        'GITHUB PROJELERİ',
+        selectedRepos
+            .map((repo) => repoProjectLine(resolveRepo(profile, repo)))
+            .join('\n'),
+      );
+    }
+    addSection('DİLLER', profile.languages);
+    addSection('SERTİFİKALAR', profile.certificates);
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: const Color(0xFF161B22),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: accent, width: 4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: accent.withValues(alpha: 0.6)),
+                  ),
+                  child: Text(
+                    'STAJ ARAYIYORUM',
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  profile.fullName.isEmpty ? 'AD SOYAD' : profile.fullName,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w900,
+                    height: 1.15,
+                  ),
+                ),
+                if (profile.headline.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    profile.headline,
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+                if (contact.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    contact,
+                    style: const TextStyle(
+                      color: Colors.white60,
+                      fontSize: 11,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (profile.education.trim().isNotEmpty)
+            Container(
+              margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: accent.withValues(alpha: 0.45)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.school_outlined, size: 14, color: accent),
+                      const SizedBox(width: 6),
+                      Text(
+                        'EĞİTİM',
+                        style: TextStyle(
+                          color: accent,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    profile.education.trim(),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (skillChips.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'YETENEKLER',
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final skill in skillChips)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: accent.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            skill,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10.5,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
             child: Column(

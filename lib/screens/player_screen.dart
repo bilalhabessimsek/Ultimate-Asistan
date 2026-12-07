@@ -973,7 +973,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             _queueAction(
               Icons.play_arrow,
               'Şimdi Çal',
-              () => _ctl.playAt(i),
+              () => _ctl.promoteAndPlay(i),
               color: const Color(0xFFD4D4D4),
             ),
           _queueAction(

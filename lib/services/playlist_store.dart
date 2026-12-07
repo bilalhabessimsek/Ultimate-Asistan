@@ -7,6 +7,18 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'music_library.dart';
 
+/// Bulut yazımlarını tek sıraya dizer: sonraki iş, öncekinin bitmesini bekler.
+/// Bir iş hata verse de zincir devam eder; hata yönetimi işin kendisindedir.
+class FutureQueue {
+  Future<void> _tail = Future.value();
+
+  Future<void> add(Future<void> Function() job) {
+    final next = _tail.then((_) => job());
+    _tail = next.catchError((Object _) {});
+    return next;
+  }
+}
+
 /// Kullanıcının kendi çalma listelerini (liste adı -> şarkı id'leri) yönetir.
 ///
 /// Yerel kayıt `SharedPreferences` içindedir. Ayrıca **masaüstü ("ULTİMATE")
@@ -56,6 +68,11 @@ class PlaylistStore extends ChangeNotifier {
   bool _loaded = false;
   bool _syncing = false;
   String? _lastSyncError;
+
+  /// Paralel düzenlemelerden gelen push'ların tek sıraya girdiği kuyruk.
+  final FutureQueue _pushQueue = FutureQueue();
+
+  Future<void> _enqueuePush(Future<void> Function() job) => _pushQueue.add(job);
 
   bool get isLoaded => _loaded;
   bool get isEmpty => _lists.isEmpty;
@@ -173,7 +190,7 @@ class PlaylistStore extends ChangeNotifier {
     _touch(n);
     notifyListeners();
     await _persist();
-    unawaited(_pushOne(n));
+    unawaited(_enqueuePush(() => _pushOne(n)));
     return true;
   }
 
@@ -195,7 +212,7 @@ class PlaylistStore extends ChangeNotifier {
     _touch(name);
     notifyListeners();
     await _persist();
-    unawaited(_pushOne(name));
+    unawaited(_enqueuePush(() => _pushOne(name)));
     return true;
   }
 
@@ -214,7 +231,7 @@ class PlaylistStore extends ChangeNotifier {
       _touch(name);
       notifyListeners();
       await _persist();
-      unawaited(_pushOne(name));
+      unawaited(_enqueuePush(() => _pushOne(name)));
     }
     return added;
   }
@@ -226,7 +243,7 @@ class PlaylistStore extends ChangeNotifier {
       _touch(name);
       notifyListeners();
       await _persist();
-      unawaited(_pushOne(name));
+      unawaited(_enqueuePush(() => _pushOne(name)));
     }
   }
 
@@ -239,7 +256,7 @@ class PlaylistStore extends ChangeNotifier {
     _touch(name);
     notifyListeners();
     await _persist();
-    unawaited(_pushOne(name));
+    unawaited(_enqueuePush(() => _pushOne(name)));
     return added;
   }
 
@@ -251,7 +268,7 @@ class PlaylistStore extends ChangeNotifier {
     _touch(name);
     notifyListeners();
     await _persist();
-    unawaited(_pushOne(name));
+    unawaited(_enqueuePush(() => _pushOne(name)));
   }
 
   // ------------------------------------------------------------- senkron
@@ -277,6 +294,8 @@ class PlaylistStore extends ChangeNotifier {
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) return;
     if (!MusicLibrary.instance.isReady) return;
+    // Kuyrukta bekleyen eski bir push silinen listeyi geri getirmesin.
+    if (!_lists.containsKey(name)) return;
     try {
       await Supabase.instance.client.from('playlists').upsert(
         {
@@ -409,16 +428,20 @@ class PlaylistStore extends ChangeNotifier {
       }
 
       for (final entry in toPush.entries) {
-        await client.from('playlists').upsert(
-          {
-            'user_id': user.id,
-            'name': entry.key,
-            'track_ids': entry.value,
-            'updated_at': DateTime.now().toUtc().toIso8601String(),
-          },
-          onConflict: 'user_id,name',
-        );
-        _updatedAt[entry.key] = DateTime.now().millisecondsSinceEpoch;
+        final name = entry.key;
+        final ids = entry.value;
+        await _enqueuePush(() async {
+          await client.from('playlists').upsert(
+            {
+              'user_id': user.id,
+              'name': name,
+              'track_ids': ids,
+              'updated_at': DateTime.now().toUtc().toIso8601String(),
+            },
+            onConflict: 'user_id,name',
+          );
+          _updatedAt[name] = DateTime.now().millisecondsSinceEpoch;
+        });
       }
 
       await prefs.setBool(_syncedOnceKey, true);

@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../services/file_io.dart';
+import '../services/import_guards.dart';
 import '../services/import_parser.dart';
 import '../services/local_music.dart';
 import '../services/music_library.dart';
@@ -72,15 +73,16 @@ class _ImportScreenState extends State<ImportScreen> {
   }
 
   SongMatcher? _matcher;
-  int _matcherSongCount = -1;
+  String _matcherSignature = '';
 
   SongMatcher _ensureMatcher() {
     final songs = _library.songs;
+    final signature = songListSignature(songs);
     final cached = _matcher;
-    if (cached != null && _matcherSongCount == songs.length) return cached;
+    if (cached != null && _matcherSignature == signature) return cached;
     final built = SongMatcher(songs);
     _matcher = built;
-    _matcherSongCount = songs.length;
+    _matcherSignature = signature;
     return built;
   }
 
@@ -118,6 +120,7 @@ class _ImportScreenState extends State<ImportScreen> {
 
   Future<void> _pickFile() async {
     final picked = await _fileIo.pickTextFile();
+    if (!mounted) return;
     if (picked == null) {
       _snack('Dosya seçilmedi.');
       return;
@@ -152,7 +155,7 @@ class _ImportScreenState extends State<ImportScreen> {
       }
       final bytes = await response.fold<List<int>>(
         <int>[],
-        (prev, chunk) => prev..addAll(chunk),
+        (prev, chunk) => appendCapped(prev, chunk),
       );
       final body = utf8.decode(bytes, allowMalformed: true);
       if (!mounted) return;
@@ -161,6 +164,8 @@ class _ImportScreenState extends State<ImportScreen> {
         name: uri.pathSegments.isNotEmpty ? uri.pathSegments.last : raw,
       );
       _snack('${_entries.length} satır alındı.');
+    } on ImportTooLarge {
+      _snack('Dosya çok büyük (en fazla 15 MB).');
     } catch (e) {
       _snack('Bağlantı alınamadı: $e');
     } finally {

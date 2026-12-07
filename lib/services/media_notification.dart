@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Bildirim panelindeki / kilit ekranındaki müzik kontrolüyle konuşan köprü.
 ///
@@ -18,6 +19,7 @@ class MediaNotification {
 
   static const MethodChannel _channel =
       MethodChannel('ultimate_mobile/media_notification');
+  static const String _batteryAskedKey = 'battery_optimization_asked';
 
   /// Bildirimden gelen komut: 'play', 'pause', 'toggle', 'next',
   /// 'previous', 'stop' ya da 'seek:<milis>'.
@@ -55,6 +57,24 @@ class MediaNotification {
       _available = false;
     } catch (err) {
       debugPrint('Bildirim izni istenemedi: $err');
+    }
+  }
+
+  /// Pil optimizasyonu muafiyeti ister (arka plan çalması için). Zaten muaf
+  /// ise yerel taraf yeniden sormaz; reddedilirse bir kez bilgi gösterir.
+  /// "Soruldu" bayrağı kalıcıdır: red sonrası soğuk açılışta tekrar sorulmaz.
+  Future<void> requestBatteryOptimization() async {
+    if (!_available) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_batteryAskedKey) ?? false) return;
+      await _channel.invokeMethod<bool>('requestBatteryOptimization');
+      // Yalnızca başarılı istekten sonra işaretle; hata durumunda tekrar sor.
+      await prefs.setBool(_batteryAskedKey, true);
+    } on MissingPluginException {
+      _available = false;
+    } catch (err) {
+      debugPrint('Pil optimizasyonu istenemedi: $err');
     }
   }
 

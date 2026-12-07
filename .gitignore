@@ -46,3 +46,4 @@ app.*.map.json
 /_tmp/
 /import_data/
 Anime_242*
+/.worktrees/

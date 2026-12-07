@@ -1,7 +1,7 @@
 name: ultimate_mobile
 description: Ultimate Asistan Cep Asistanı
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -15,6 +15,8 @@ dependencies:
   shared_preferences: ^2.5.5
   just_audio: ^0.9.42
   connectivity_plus: ^7.3.2
+  flutter_secure_storage: ^10.3.4
+  audio_session: ^0.1.25
 
 dev_dependencies:
   flutter_test:
